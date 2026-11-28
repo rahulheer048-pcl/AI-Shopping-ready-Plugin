@@ -21,7 +21,6 @@ class ASR_Core
      */
     protected $loader;
 
-
     /**
      * Admin controller instance.
      *
@@ -37,14 +36,46 @@ class ASR_Core
     protected $woocommerce_compatibility;
 
     /**
+     * WooCommerce integration controller.
+     *
+     * @var ASR_WooCommerce_Integration
+     */
+    protected $woocommerce_integration;
+
+    /**
      * WooCommerce product repository.
      *
      * @var ASR_Product_Repository
      */
     protected $product_repository;
 
+    /**
+     * Product data extractor.
+     *
+     * @var ASR_Product_Data
+     */
+    protected $product_data;
 
+    /**
+     * Product taxonomy extractor.
+     *
+     * @var ASR_Product_Taxonomy
+     */
+    protected $product_taxonomy;
 
+    /**
+     * Product synchronize.
+     *
+     * @var ASR_Product_Sync
+     */
+    protected $product_sync;
+
+    /**
+     * Product testing controller.
+     *
+     * @var ASR_Product_Test
+     */
+    protected $product_test;
 
     /**
      * Initialize the core functionality.
@@ -59,13 +90,6 @@ class ASR_Core
         $this->define_module_hooks();
     }
 
-    /**
-     * Product data extractor.
-     *
-     * @var ASR_Product_Data
-     */
-    protected $product_data;
-
 
     /**
      * Load required plugin classes.
@@ -73,16 +97,30 @@ class ASR_Core
     private function load_dependencies()
     {
 
+        // Core loader.
         require_once ASR_PLUGIN_DIR . 'includes/class-asr-loader.php';
 
+        // Admin controller.
         require_once ASR_PLUGIN_DIR . 'admin/class-asr-admin.php';
 
+        // WooCommerce integration classes.
         require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-woocommerce-compatibility.php';
 
         require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-repository.php';
 
         require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-data.php';
-       
+
+        require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-taxonomy.php';
+
+        // Product testing class.
+        require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-test.php';
+
+        require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-woocommerce-integration.php';
+
+        require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-sync.php';
+
+
+        // Initialize core objects.
         $this->loader = new ASR_Loader();
 
         $this->admin = new ASR_Admin();
@@ -92,6 +130,28 @@ class ASR_Core
         $this->product_repository = new ASR_Product_Repository();
 
         $this->product_data = new ASR_Product_Data();
+
+        $this->product_taxonomy = new ASR_Product_Taxonomy();
+
+
+        // Initialize product testing controller.
+        $this->product_test = new ASR_Product_Test(
+            $this->product_repository,
+            $this->product_data,
+            $this->product_taxonomy
+        );
+
+        $this->woocommerce_integration = new ASR_WooCommerce_Integration(
+            $this->product_repository,
+            $this->product_data,
+            $this->product_taxonomy
+        );
+
+        $this->product_sync = new ASR_Product_Sync(
+            $this->product_repository,
+            $this->product_data,
+            $this->product_taxonomy
+        );
     }
 
 
@@ -101,18 +161,21 @@ class ASR_Core
     private function define_admin_hooks()
     {
 
+        // Register plugin admin menu.
         $this->loader->add_action(
             'admin_menu',
             $this->admin,
             'add_plugin_admin_menu'
         );
 
+        // Load admin styles.
         $this->loader->add_action(
             'admin_enqueue_scripts',
             $this->admin,
             'enqueue_styles'
         );
 
+        // Load admin scripts.
         $this->loader->add_action(
             'admin_enqueue_scripts',
             $this->admin,
@@ -143,6 +206,28 @@ class ASR_Core
             'display_missing_notice',
             10,
             0
+        );
+
+        // Product testing page.
+        $this->loader->add_action(
+            'admin_menu',
+            $this->product_test,
+            'register_test_page',
+            10,
+            0
+        );
+
+        // Initialize WooCommerce integration.
+        $this->loader->add_action(
+            'plugins_loaded',
+            $this->woocommerce_integration,
+            'init',
+            25,
+            0
+        );
+
+        $this->woocommerce_integration->set_product_sync(
+            $this->product_sync
         );
     }
 
