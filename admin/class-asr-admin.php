@@ -13,13 +13,29 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class ASR_Admin {
 
-    /**
-     * Dashboard page hook suffix.
-     *
-     * @var string
-     */
     private $dashboard_page_hook;
 
+    /**
+     * Product repository.
+     *
+     * @var ASR_Product_Repository
+     */
+    private $product_repository;
+
+    /**
+     * Product data extractor.
+     *
+     * @var ASR_Product_Data
+     */
+    private $product_data;
+
+    /**
+     * Constructor.
+     */
+    public function __construct( $product_repository, $product_data ) {
+        $this->product_repository = $product_repository;
+        $this->product_data       = $product_data;
+    }
 
     /**
      * Register the admin menu.
@@ -35,14 +51,10 @@ class ASR_Admin {
             'dashicons-chart-line',
             56
         );
-
     }
-
 
     /**
      * Load admin CSS.
-     *
-     * @param string $hook_suffix Current admin page hook.
      */
     public function enqueue_styles( $hook_suffix ) {
 
@@ -56,14 +68,10 @@ class ASR_Admin {
             array(),
             ASR_VERSION
         );
-
     }
-
 
     /**
      * Load admin JavaScript.
-     *
-     * @param string $hook_suffix Current admin page hook.
      */
     public function enqueue_scripts( $hook_suffix ) {
 
@@ -78,9 +86,7 @@ class ASR_Admin {
             ASR_VERSION,
             true
         );
-
     }
-
 
     /**
      * Display the plugin dashboard.
@@ -91,8 +97,63 @@ class ASR_Admin {
             return;
         }
 
+        $products       = array();
+        $total_products = 0;
+        $current_page  = isset( $_GET['paged'] )
+            ? max( 1, absint( wp_unslash( $_GET['paged'] ) ) )
+            : 1;
+        $total_pages   = 0;
+
+        if ( class_exists( 'WooCommerce' ) && function_exists( 'WC' ) ) {
+
+            $result = $this->product_repository->get_products(
+                array(
+                    'status'   => array( 'publish', 'draft', 'pending', 'private' ),
+                    'limit'    => 10,
+                    'page'     => $current_page,
+                    'paginate' => true,
+                )
+            );
+
+            if ( ! is_wp_error( $result ) && is_object( $result ) ) {
+
+                $total_products = isset( $result->total )
+                    ? absint( $result->total )
+                    : 0;
+
+                $total_pages = isset( $result->max_num_pages )
+                    ? absint( $result->max_num_pages )
+                    : 0;
+
+                if ( ! empty( $result->products ) ) {
+
+                    foreach ( $result->products as $product ) {
+
+                        $data = $this->product_data->extract( $product );
+
+                        if ( is_wp_error( $data ) ) {
+                            continue;
+                        }
+
+                        $image_url = wp_get_attachment_image_url(
+                            $data['image_id'],
+                            'thumbnail'
+                        );
+
+                        $products[] = array(
+                            'id'           => $data['id'],
+                            'name'         => $data['name'],
+                            'sku'          => $data['sku'],
+                            'price'        => $data['price'],
+                            'stock_status' => $data['stock_status'],
+                            'image_url'    => $image_url ? $image_url : '',
+                            'edit_url'     => get_edit_post_link( $data['id'], 'raw' ),
+                        );
+                    }
+                }
+            }
+        }
+
         require_once ASR_PLUGIN_DIR . 'admin/views/admin-dashboard.php';
-
     }
-
 }
