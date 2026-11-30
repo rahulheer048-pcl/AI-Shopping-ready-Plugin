@@ -7,11 +7,12 @@
  * @package AI_Shopping_Ready
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
+if (! defined('ABSPATH')) {
     exit;
 }
 
-class ASR_Admin {
+class ASR_Admin
+{
 
     private $dashboard_page_hook;
 
@@ -32,7 +33,8 @@ class ASR_Admin {
     /**
      * Constructor.
      */
-    public function __construct( $product_repository, $product_data ) {
+    public function __construct($product_repository, $product_data)
+    {
         $this->product_repository = $product_repository;
         $this->product_data       = $product_data;
     }
@@ -40,14 +42,15 @@ class ASR_Admin {
     /**
      * Register the admin menu.
      */
-    public function add_plugin_admin_menu() {
+    public function add_plugin_admin_menu()
+    {
 
         $this->dashboard_page_hook = add_menu_page(
-            __( 'AI Shopping Ready', 'ai-shopping-ready' ),
-            __( 'AI Shopping Ready', 'ai-shopping-ready' ),
+            __('AI Shopping Ready', 'ai-shopping-ready'),
+            __('AI Shopping Ready', 'ai-shopping-ready'),
             'manage_options',
             'ai-shopping-ready',
-            array( $this, 'display_dashboard' ),
+            array($this, 'display_dashboard'),
             'dashicons-chart-line',
             56
         );
@@ -56,9 +59,10 @@ class ASR_Admin {
     /**
      * Load admin CSS.
      */
-    public function enqueue_styles( $hook_suffix ) {
+    public function enqueue_styles($hook_suffix)
+    {
 
-        if ( $this->dashboard_page_hook !== $hook_suffix ) {
+        if ($this->dashboard_page_hook !== $hook_suffix) {
             return;
         }
 
@@ -73,16 +77,17 @@ class ASR_Admin {
     /**
      * Load admin JavaScript.
      */
-    public function enqueue_scripts( $hook_suffix ) {
+    public function enqueue_scripts($hook_suffix)
+    {
 
-        if ( $this->dashboard_page_hook !== $hook_suffix ) {
+        if ($this->dashboard_page_hook !== $hook_suffix) {
             return;
         }
 
         wp_enqueue_script(
             'asr-admin',
             ASR_PLUGIN_URL . 'assets/js/admin.js',
-            array( 'jquery' ),
+            array('jquery'),
             ASR_VERSION,
             true
         );
@@ -91,47 +96,67 @@ class ASR_Admin {
     /**
      * Display the plugin dashboard.
      */
-    public function display_dashboard() {
+    public function display_dashboard()
+    {
 
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if (! current_user_can('manage_options')) {
             return;
         }
 
         $products       = array();
         $total_products = 0;
-        $current_page  = isset( $_GET['paged'] )
-            ? max( 1, absint( wp_unslash( $_GET['paged'] ) ) )
+        $current_page  = isset($_GET['paged'])
+            ? max(1, absint(wp_unslash($_GET['paged'])))
             : 1;
+        // Get product search keyword.
+        $search_query = isset($_GET['asr_search'])
+            ? sanitize_text_field(wp_unslash($_GET['asr_search']))
+            : '';
+
+        // Get stock status filter.
+        $stock_status = isset($_GET['asr_stock_status'])
+            ? sanitize_text_field(wp_unslash($_GET['asr_stock_status']))
+            : '';
+
+        // Get product category filter.
+        $category_id = isset($_GET['asr_category'])
+            ? absint($_GET['asr_category'])
+            : 0;
         $total_pages   = 0;
 
-        if ( class_exists( 'WooCommerce' ) && function_exists( 'WC' ) ) {
+        if (class_exists('WooCommerce') && function_exists('WC')) {
 
             $result = $this->product_repository->get_products(
                 array(
-                    'status'   => array( 'publish', 'draft', 'pending', 'private' ),
-                    'limit'    => 10,
-                    'page'     => $current_page,
-                    'paginate' => true,
+                    'status'       => array('publish', 'draft', 'pending', 'private'),
+                    'limit'        => 10,
+                    'page'         => $current_page,
+                    'paginate'     => true,
+                    's'            => $search_query,
+                    'stock_status' => $stock_status ? $stock_status : '',
+                    'category'     => $category_id
+                        ? array(get_term($category_id, 'product_cat')->slug)
+                        : array(),
                 )
             );
 
-            if ( ! is_wp_error( $result ) && is_object( $result ) ) {
+            if (! is_wp_error($result) && is_object($result)) {
 
-                $total_products = isset( $result->total )
-                    ? absint( $result->total )
+                $total_products = isset($result->total)
+                    ? absint($result->total)
                     : 0;
 
-                $total_pages = isset( $result->max_num_pages )
-                    ? absint( $result->max_num_pages )
+                $total_pages = isset($result->max_num_pages)
+                    ? absint($result->max_num_pages)
                     : 0;
 
-                if ( ! empty( $result->products ) ) {
+                if (! empty($result->products)) {
 
-                    foreach ( $result->products as $product ) {
+                    foreach ($result->products as $product) {
 
-                        $data = $this->product_data->extract( $product );
+                        $data = $this->product_data->extract($product);
 
-                        if ( is_wp_error( $data ) ) {
+                        if (is_wp_error($data)) {
                             continue;
                         }
 
@@ -147,7 +172,7 @@ class ASR_Admin {
                             'price'        => $data['price'],
                             'stock_status' => $data['stock_status'],
                             'image_url'    => $image_url ? $image_url : '',
-                            'edit_url'     => get_edit_post_link( $data['id'], 'raw' ),
+                            'edit_url'     => get_edit_post_link($data['id'], 'raw'),
                         );
                     }
                 }
