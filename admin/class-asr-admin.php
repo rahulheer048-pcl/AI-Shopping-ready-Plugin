@@ -124,6 +124,17 @@ class ASR_Admin
             : 0;
         $total_pages   = 0;
 
+        // Prepare category filter.
+        $category_slugs = array();
+
+        if ($category_id > 0) {
+            $category = get_term($category_id, 'product_cat');
+
+            if ($category && ! is_wp_error($category)) {
+                $category_slugs[] = $category->slug;
+            }
+        }
+
         if (class_exists('WooCommerce') && function_exists('WC')) {
 
             $result = $this->product_repository->get_products(
@@ -134,9 +145,7 @@ class ASR_Admin
                     'paginate'     => true,
                     's'            => $search_query,
                     'stock_status' => $stock_status ? $stock_status : '',
-                    'category'     => $category_id
-                        ? array(get_term($category_id, 'product_cat')->slug)
-                        : array(),
+                    'category'     => $category_slugs,
                 )
             );
 

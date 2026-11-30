@@ -116,3 +116,20 @@
     gap: 15px;
     margin-top: 20px;
 }
+
+.asr-product-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 20px 0;
+}
+
+.asr-product-filters input[type="search"] {
+    min-width: 240px;
+}
+
+.asr-product-filters select {
+    min-width: 160px;
+    max-width: 220px;
+}
