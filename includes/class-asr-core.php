@@ -123,7 +123,6 @@ class ASR_Core
         // Initialize core objects.
         $this->loader = new ASR_Loader();
 
-        $this->admin = new ASR_Admin();
 
         $this->woocommerce_compatibility = new ASR_WooCommerce_Compatibility();
 
@@ -132,6 +131,12 @@ class ASR_Core
         $this->product_data = new ASR_Product_Data();
 
         $this->product_taxonomy = new ASR_Product_Taxonomy();
+
+        
+        $this->admin = new ASR_Admin(
+            $this->product_repository,
+            $this->product_data
+        );
 
 
         // Initialize product testing controller.
