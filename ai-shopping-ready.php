@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 /**
  * Plugin Name: AI Shopping Ready
@@ -22,6 +22,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 define( 'ASR_VERSION', '1.0.0' );
 
+define( 'ASR_DB_VERSION', '1.0.0' );
+
 define( 'ASR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 define( 'ASR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -38,6 +40,8 @@ define( 'ASR_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-loader.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-core.php';
+
+require_once ASR_PLUGIN_DIR . 'includes/database/class-asr-database.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-activator.php';
 
