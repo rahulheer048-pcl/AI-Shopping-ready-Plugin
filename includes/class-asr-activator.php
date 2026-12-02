@@ -1,3 +1,4 @@
+﻿
 <?php
 
 /**
@@ -21,10 +22,9 @@ class ASR_Activator {
 
         self::set_default_options();
 
-        self::set_database_version();
+        self::install_database();
 
     }
-
 
     /**
      * Check minimum plugin requirements.
@@ -34,13 +34,15 @@ class ASR_Activator {
         if ( version_compare( PHP_VERSION, '7.3', '<' ) ) {
 
             wp_die(
-                esc_html__( 'AI Shopping Ready requires PHP 7.3 or higher.', 'ai-shopping-ready' )
+                esc_html__(
+                    'AI Shopping Ready requires PHP 7.3 or higher.',
+                    'ai-shopping-ready'
+                )
             );
 
         }
 
     }
-
 
     /**
      * Set default plugin options.
@@ -55,17 +57,34 @@ class ASR_Activator {
 
     }
 
+    /**
+     * Install ASR database tables.
+     */
+    private static function install_database() {
+
+        $database_created = ASR_Database::create_tables();
+
+        if ( ! $database_created ) {
+
+            wp_die(
+                esc_html__(
+                    'AI Shopping Ready database installation failed. Please check your database permissions and try again.',
+                    'ai-shopping-ready'
+                )
+            );
+
+        }
+
+        self::set_database_version();
+
+    }
 
     /**
-     * Set the database schema version.
+     * Save database schema version after successful installation.
      */
     private static function set_database_version() {
 
-        if ( false === get_option( 'asr_db_version' ) ) {
-
-            add_option( 'asr_db_version', '1.0.0' );
-
-        }
+        update_option( 'asr_db_version', ASR_DB_VERSION );
 
     }
 
