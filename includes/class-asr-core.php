@@ -71,6 +71,13 @@ class ASR_Core
     private $product_completeness;
 
     /**
+     * Product analysis score calculator.
+     *
+     * @var ASR_Product_Analysis_Score
+     */
+    private $product_analysis_score;
+
+    /**
      * Product taxonomy extractor.
      *
      * @var ASR_Product_Taxonomy
@@ -103,7 +110,7 @@ class ASR_Core
         $this->define_module_hooks();
     }
 
-
+                                                                          
     /**
      * Load required plugin classes.
      */
@@ -136,6 +143,8 @@ class ASR_Core
 
         require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-completeness.php';
 
+        require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-analysis-score.php';
+
 
         // Initialize core objects.
         $this->loader = new ASR_Loader();
@@ -150,6 +159,8 @@ class ASR_Core
         $this->product_validator = new ASR_Product_Validator();
 
         $this->product_completeness = new ASR_Product_Completeness();
+
+        $this->product_analysis_score = new ASR_Product_Analysis_Score();
 
         $this->product_taxonomy = new ASR_Product_Taxonomy();
 
@@ -166,7 +177,8 @@ class ASR_Core
             $this->product_data,
             $this->product_taxonomy,
             $this->product_validator,
-            $this->product_completeness
+            $this->product_completeness,
+            $this->product_analysis_score
         );
         $this->woocommerce_integration = new ASR_WooCommerce_Integration(
             $this->product_repository,

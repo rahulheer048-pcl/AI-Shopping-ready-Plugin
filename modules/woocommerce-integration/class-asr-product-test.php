@@ -49,19 +49,29 @@ class ASR_Product_Test
     private $product_completeness;
 
     /**
+     * Product analysis score calculator instance.
+     *
+     * @var ASR_Product_Analysis_Score
+     */
+    private $product_analysis_score;
+
+    /**
      * Constructor.
      *
-     * @param ASR_Product_Repository $repository        Product repository.
-     * @param ASR_Product_Data       $product_data      Product data extractor.
-     * @param ASR_Product_Taxonomy   $product_taxonomy  Product taxonomy extractor.
-     * @param ASR_Product_Validator  $product_validator Product validator.
+     * @param ASR_Product_Repository      $repository             Product repository.
+     * @param ASR_Product_Data            $product_data           Product data extractor.
+     * @param ASR_Product_Taxonomy        $product_taxonomy       Product taxonomy extractor.
+     * @param ASR_Product_Validator       $product_validator      Product validator.
+     * @param ASR_Product_Completeness    $product_completeness   Product completeness analyzer.
+     * @param ASR_Product_Analysis_Score  $product_analysis_score Product score calculator.
      */
     public function __construct(
         $repository,
         $product_data,
         $product_taxonomy,
         $product_validator,
-        $product_completeness
+        $product_completeness,
+        $product_analysis_score
     ) {
 
         $this->product_repository = $repository;
@@ -69,6 +79,7 @@ class ASR_Product_Test
         $this->product_taxonomy = $product_taxonomy;
         $this->product_validator = $product_validator;
         $this->product_completeness = $product_completeness;
+        $this->product_analysis_score = $product_analysis_score;
     }
 
     /**
@@ -175,14 +186,27 @@ class ASR_Product_Test
                                     $error = $completeness_result->get_error_message();
                                 } else {
 
-                                    // Step 6: Prepare final testing result.
-                                    $test_result = array(
-                                        'product'      => $product_data,
-                                        'categories'   => $categories,
-                                        'tags'         => $tags,
-                                        'validation'   => $validation_result,
-                                        'completeness' => $completeness_result,
+                                    // Step 6: Calculate product analysis score.
+                                    $score_result = $this->product_analysis_score->calculate(
+                                        $product_data
                                     );
+
+                                    // Handle product scoring errors.
+                                    if (is_wp_error($score_result)) {
+
+                                        $error = $score_result->get_error_message();
+                                    } else {
+
+                                        // Step 7: Prepare final testing result.
+                                        $test_result = array(
+                                            'product'      => $product_data,
+                                            'categories'   => $categories,
+                                            'tags'         => $tags,
+                                            'validation'   => $validation_result,
+                                            'completeness' => $completeness_result,
+                                            'scoring'      => $score_result,
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -199,8 +223,9 @@ class ASR_Product_Test
 
             <p>
                 Enter a WooCommerce product ID to test
-                Product Repository, Product Data, Product Taxonomy
-                and Product Validator classes.
+                Product Repository, Product Data, Product Taxonomy,
+                Product Validator, Product Completeness
+                and Product Analysis Score classes.
             </p>
 
             <form method="post">
