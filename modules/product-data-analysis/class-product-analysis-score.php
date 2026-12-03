@@ -147,6 +147,7 @@ class ASR_Product_Analysis_Score
 
         return array(
             'overall_score' => $overall_score,
+            'status'        => $this->get_score_status($overall_score),
             'field_scores'  => $field_scores,
         );
     }
