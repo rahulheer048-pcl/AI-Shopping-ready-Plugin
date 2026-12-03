@@ -57,12 +57,25 @@ class ASR_Core
     protected $product_data;
 
     /**
+     * Product validator instance.
+     *
+     * @var ASR_Product_Validator
+     */
+    private $product_validator;
+
+    /**
+     * Product completeness analyzer instance.
+     *
+     * @var ASR_Product_Completeness
+     */
+    private $product_completeness;
+
+    /**
      * Product taxonomy extractor.
      *
      * @var ASR_Product_Taxonomy
      */
     protected $product_taxonomy;
-
     /**
      * Product synchronize.
      *
@@ -119,6 +132,10 @@ class ASR_Core
 
         require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-product-sync.php';
 
+        require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-validator.php';
+
+        require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-completeness.php';
+
 
         // Initialize core objects.
         $this->loader = new ASR_Loader();
@@ -130,9 +147,13 @@ class ASR_Core
 
         $this->product_data = new ASR_Product_Data();
 
+        $this->product_validator = new ASR_Product_Validator();
+
+        $this->product_completeness = new ASR_Product_Completeness();
+
         $this->product_taxonomy = new ASR_Product_Taxonomy();
 
-        
+
         $this->admin = new ASR_Admin(
             $this->product_repository,
             $this->product_data
@@ -143,9 +164,10 @@ class ASR_Core
         $this->product_test = new ASR_Product_Test(
             $this->product_repository,
             $this->product_data,
-            $this->product_taxonomy
+            $this->product_taxonomy,
+            $this->product_validator,
+            $this->product_completeness
         );
-
         $this->woocommerce_integration = new ASR_WooCommerce_Integration(
             $this->product_repository,
             $this->product_data,
