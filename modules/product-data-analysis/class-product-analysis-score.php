@@ -111,7 +111,6 @@ class ASR_Product_Analysis_Score
                 'weight' => $weight,
             );
         }
-
         return $field_scores;
     }
 
@@ -154,36 +153,36 @@ class ASR_Product_Analysis_Score
 
 
     /**
- * Get status based on overall product score.
- *
- * @param float $score Overall product readiness score.
- * @return string
- */
-public function get_score_status($score)
-{
+     * Get status based on overall product score.
+     *
+     * @param float $score Overall product readiness score.
+     * @return string
+     */
+    public function get_score_status($score)
+    {
 
-    if (
-        ! is_numeric($score) ||
-        (float) $score < 0 ||
-        (float) $score > 100
-    ) {
-        return 'Invalid Score';
+        if (
+            ! is_numeric($score) ||
+            (float) $score < 0 ||
+            (float) $score > 100
+        ) {
+            return 'Invalid Score';
+        }
+
+        $score = (float) $score;
+
+        if ($score >= 90) {
+            return 'Excellent';
+        }
+
+        if ($score >= 75) {
+            return 'Good';
+        }
+
+        if ($score >= 50) {
+            return 'Needs Improvement';
+        }
+
+        return 'Poor';
     }
-
-    $score = (float) $score;
-
-    if ($score >= 90) {
-        return 'Excellent';
-    }
-
-    if ($score >= 75) {
-        return 'Good';
-    }
-
-    if ($score >= 50) {
-        return 'Needs Improvement';
-    }
-
-    return 'Poor';
-}
 }

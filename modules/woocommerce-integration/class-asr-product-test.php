@@ -35,25 +35,11 @@ class ASR_Product_Test
     private $product_taxonomy;
 
     /**
-     * Product validator instance.
+     * Centralized product analyzer instance.
      *
-     * @var ASR_Product_Validator
+     * @var ASR_Product_Analyzer
      */
-    private $product_validator;
-
-    /**
-     * Product completeness analyzer instance.
-     *
-     * @var ASR_Product_Completeness
-     */
-    private $product_completeness;
-
-    /**
-     * Product analysis score calculator instance.
-     *
-     * @var ASR_Product_Analysis_Score
-     */
-    private $product_analysis_score;
+    private $product_analyzer;
 
     /**
      * Constructor.
@@ -63,23 +49,19 @@ class ASR_Product_Test
      * @param ASR_Product_Taxonomy        $product_taxonomy       Product taxonomy extractor.
      * @param ASR_Product_Validator       $product_validator      Product validator.
      * @param ASR_Product_Completeness    $product_completeness   Product completeness analyzer.
-     * @param ASR_Product_Analysis_Score  $product_analysis_score Product score calculator.
+     * @param ASR_Product_Analyzer        $product_analyzer       Centralized product analyzer.
      */
     public function __construct(
         $repository,
         $product_data,
         $product_taxonomy,
-        $product_validator,
-        $product_completeness,
-        $product_analysis_score
+        $product_analyzer
     ) {
 
         $this->product_repository = $repository;
         $this->product_data = $product_data;
         $this->product_taxonomy = $product_taxonomy;
-        $this->product_validator = $product_validator;
-        $this->product_completeness = $product_completeness;
-        $this->product_analysis_score = $product_analysis_score;
+        $this->product_analyzer = $product_analyzer;
     }
 
     /**
@@ -148,13 +130,13 @@ class ASR_Product_Test
                     } else {
 
                         // Step 2.1: Validate extracted product information.
-                        $validation_result = $this->product_validator->validate(
+                        $analysis_result = $this->product_analyzer->analyze(
                             $product_data
                         );
 
-                        if (is_wp_error($validation_result)) {
+                        if (is_wp_error($analysis_result)) {
 
-                            $error = $validation_result->get_error_message();
+                            $error = $analysis_result->get_error_message();
                         } else {
 
                             // Step 3: Extract product categories.
@@ -176,25 +158,25 @@ class ASR_Product_Test
                             } else {
 
                                 // Step 5: Run product completeness analysis.
-                                $completeness_result = $this->product_completeness->analyze(
+                                $analysis_result = $this->product_analyzer->analyze(
                                     $product_data
                                 );
 
                                 // Handle completeness analysis errors.
-                                if (is_wp_error($completeness_result)) {
+                                if (is_wp_error($analysis_result)) {
 
-                                    $error = $completeness_result->get_error_message();
+                                    $error = $analysis_result->get_error_message();
                                 } else {
 
                                     // Step 6: Calculate product analysis score.
-                                    $score_result = $this->product_analysis_score->calculate(
+                                    $analysis_result = $this->product_analyzer->analyze(
                                         $product_data
                                     );
 
                                     // Handle product scoring errors.
-                                    if (is_wp_error($score_result)) {
+                                    if (is_wp_error($analysis_result)) {
 
-                                        $error = $score_result->get_error_message();
+                                        $error = $analysis_result->get_error_message();
                                     } else {
 
                                         // Step 7: Prepare final testing result.
@@ -202,9 +184,7 @@ class ASR_Product_Test
                                             'product'      => $product_data,
                                             'categories'   => $categories,
                                             'tags'         => $tags,
-                                            'validation'   => $validation_result,
-                                            'completeness' => $completeness_result,
-                                            'scoring'      => $score_result,
+                                            'analysis'     => $analysis_result,
                                         );
                                     }
                                 }
@@ -223,9 +203,8 @@ class ASR_Product_Test
 
             <p>
                 Enter a WooCommerce product ID to test
-                Product Repository, Product Data, Product Taxonomy,
-                Product Validator, Product Completeness
-                and Product Analysis Score classes.
+                product data extraction and centralized
+                rule-based product analysis.
             </p>
 
             <form method="post">

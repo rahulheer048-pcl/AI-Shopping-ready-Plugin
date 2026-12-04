@@ -78,6 +78,13 @@ class ASR_Core
     private $product_analysis_score;
 
     /**
+     * Centralized product analyzer instance.
+     *
+     * @var ASR_Product_Analyzer
+     */
+    private $product_analyzer;
+
+    /**
      * Product taxonomy extractor.
      *
      * @var ASR_Product_Taxonomy
@@ -110,7 +117,7 @@ class ASR_Core
         $this->define_module_hooks();
     }
 
-                                                                          
+
     /**
      * Load required plugin classes.
      */
@@ -145,6 +152,8 @@ class ASR_Core
 
         require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-analysis-score.php';
 
+        require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-product-analyzer.php';
+
 
         // Initialize core objects.
         $this->loader = new ASR_Loader();
@@ -156,12 +165,21 @@ class ASR_Core
 
         $this->product_data = new ASR_Product_Data();
 
+        // Initialize product validator.
         $this->product_validator = new ASR_Product_Validator();
 
+        // Initialize product completeness analyzer.
         $this->product_completeness = new ASR_Product_Completeness();
 
+        // Initialize product analysis score calculator.
         $this->product_analysis_score = new ASR_Product_Analysis_Score();
 
+        // Initialize centralized product analyzer.
+        $this->product_analyzer = new ASR_Product_Analyzer(
+            $this->product_validator,
+            $this->product_completeness,
+            $this->product_analysis_score
+        );
         $this->product_taxonomy = new ASR_Product_Taxonomy();
 
 
@@ -176,9 +194,7 @@ class ASR_Core
             $this->product_repository,
             $this->product_data,
             $this->product_taxonomy,
-            $this->product_validator,
-            $this->product_completeness,
-            $this->product_analysis_score
+            $this->product_analyzer
         );
         $this->woocommerce_integration = new ASR_WooCommerce_Integration(
             $this->product_repository,
