@@ -1,4 +1,3 @@
-
 <?php
 /**
  * Handles the main WooCommerce integration.

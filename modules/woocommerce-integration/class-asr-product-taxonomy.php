@@ -1,4 +1,3 @@
-
 <?php
 /**
  * Handles WooCommerce product categories and tags.

@@ -1,4 +1,3 @@
-﻿
 <?php
 
 /**
@@ -10,7 +9,7 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
-
+                            
 class ASR_Activator {
 
     /**
