@@ -58,4 +58,244 @@ class ASR_Analysis_Repository
         $this->issues_table =
             $wpdb->prefix . 'asr_analysis_issues';
     }
+
+
+    /**
+     * Validate product data and analysis results before persistence.
+     *
+     * @param array $product_data    Standardized product data.
+     * @param array $analysis_result Product analysis result.
+     *
+     * @return true|WP_Error
+     */
+    private function validate_analysis_data(
+        $product_data,
+        $analysis_result
+    ) {
+
+        // 1. Validate input structure.
+        if (
+            ! is_array($product_data) ||
+            empty($product_data) ||
+            ! is_array($analysis_result) ||
+            empty($analysis_result)
+        ) {
+            return new WP_Error(
+                'asr_invalid_analysis_data',
+                __('Invalid product or analysis data.', 'ai-shopping-ready')
+            );
+        }
+
+        // 2. Validate product ID.
+        // if the product ID is missing or invalid, return false. if we use absint() then it will convert to invalid id , which leads to wrong product.
+        $product_id = filter_var(
+            $product_data['id'] ?? null,
+            FILTER_VALIDATE_INT,
+            array(
+                'options' => array(
+                    'min_range' => 1,
+                ),
+            )
+        );
+
+        // if the product ID return false then following statement will be executed.
+
+        if (false === $product_id) {
+            return new WP_Error(
+                'asr_invalid_product_id',
+                __('Invalid product ID.', 'ai-shopping-ready')
+            );
+        }
+
+        // 3. Verify analysis belongs to the same product.
+        $analysis_product_id = filter_var(
+            $analysis_result['product_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            array(
+                'options' => array(
+                    'min_range' => 1,
+                ),
+            )
+        );
+
+        // if the product ID and analysis product ID are not same then return error.
+
+        if ($product_id !== $analysis_product_id) {
+            return new WP_Error(
+                'asr_product_id_mismatch',
+                __('Product and analysis IDs do not match.', 'ai-shopping-ready')
+            );
+        }
+
+        // 4. Validate scoring information exists and in a valid sturcture format.
+        if (
+            ! isset($analysis_result['scoring']) ||
+            ! is_array($analysis_result['scoring'])
+        ) {
+            return new WP_Error(
+                'asr_missing_scoring_data',
+                __('Analysis scoring data is missing.', 'ai-shopping-ready')
+            );
+        }
+
+
+        // this is the scoring data which is used to validate the overall score and field scores.
+        $scoring = $analysis_result['scoring'];
+
+        // 5. Validate overall score.
+        if (
+            ! isset($scoring['overall_score']) ||
+            ! is_numeric($scoring['overall_score']) ||
+            ! is_finite((float) $scoring['overall_score']) ||
+            $scoring['overall_score'] < 0 ||
+            $scoring['overall_score'] > 100
+        ) {
+            return new WP_Error(
+                'asr_invalid_overall_score',
+                __('Overall score must be between 0 and 100.', 'ai-shopping-ready')
+            );
+        }
+
+        // 6. Validate field scores structure.
+        if (
+            ! isset($scoring['field_scores']) ||
+            ! is_array($scoring['field_scores']) ||
+            empty($scoring['field_scores'])
+        ) {
+            return new WP_Error(
+                'asr_invalid_field_scores',
+                __('Field-level scores are missing or invalid.', 'ai-shopping-ready')
+            );
+        }
+
+        $total_weight = 0;
+        $calculated_score = 0;
+
+        // 7. Validate individual field scores.
+        foreach ($scoring['field_scores'] as $field => $field_score) {
+
+            if (
+                ! is_string($field) ||
+                ! preg_match('/^[a-z0-9_]{1,50}$/D', $field) ||
+                ! is_array($field_score) ||
+                ! isset($field_score['score'], $field_score['weight']) ||
+                ! is_numeric($field_score['score']) ||
+                ! is_numeric($field_score['weight']) ||
+                ! is_finite((float) $field_score['score']) ||
+                ! is_finite((float) $field_score['weight']) ||
+                $field_score['score'] < 0 ||
+                $field_score['score'] > 100 ||
+                $field_score['weight'] < 0 ||
+                $field_score['weight'] > 100
+            ) {
+                return new WP_Error(
+                    'asr_invalid_field_score',
+                    __('Invalid field score or weight detected.', 'ai-shopping-ready')
+                );
+            }
+
+            $score  = (float) $field_score['score'];
+            $weight = (float) $field_score['weight'];
+
+            // Match the database's decimal precision.
+            if (
+                abs($score - round($score, 2)) > 0.000001 ||
+                abs($weight - round($weight, 2)) > 0.000001
+            ) {
+                return new WP_Error(
+                    'asr_invalid_score_precision',
+                    __('Scores and weights support up to two decimal places.', 'ai-shopping-ready')
+                );
+            }
+
+            $total_weight += $weight;
+
+            $calculated_score += ($score * $weight) / 100;
+        }
+
+        // 8. Verify  total sum of the  scoring weights will exactly equipvalent to 100 .
+        if (abs($total_weight - 100) > 0.000001) {
+            return new WP_Error(
+                'asr_invalid_total_weight',
+                __('Total scoring weight must equal 100.', 'ai-shopping-ready')
+            );
+        }
+
+        // 9. Verify overall score consistency.
+        if (
+            abs(
+                round($calculated_score, 2) -
+                (float) $scoring['overall_score']
+            ) > 0.000001
+        ) {
+            return new WP_Error(
+                'asr_score_mismatch',
+                __('Overall score does not match the field scores.', 'ai-shopping-ready')
+            );
+        }
+
+        // 10. Validate analysis issues structure.
+        if (
+            ! isset($analysis_result['issues']) ||
+            ! is_array($analysis_result['issues'])
+        ) {
+            return new WP_Error(
+                'asr_invalid_analysis_issues',
+                __('Analysis issues data is invalid.', 'ai-shopping-ready')
+            );
+        }
+
+        // 11. Validate individual issues.
+        foreach ($analysis_result['issues'] as $issue) {
+
+            if (
+                ! is_array($issue) ||
+                ! isset(
+                    $issue['issue_code'],
+                    $issue['field_name'],
+                    $issue['severity'],
+                    $issue['message']
+                ) ||
+                ! is_string($issue['issue_code']) ||
+                ! preg_match('/^[a-z0-9_]{1,100}$/D', $issue['issue_code']) ||
+                ! is_string($issue['field_name']) ||
+                ! preg_match('/^[a-z0-9_]{1,100}$/D', $issue['field_name']) ||
+                ! in_array(
+                    $issue['severity'],
+                    array('error', 'warning', 'info'),
+                    true
+                ) ||
+                ! is_string($issue['message']) ||
+                '' === trim($issue['message']) ||
+                strlen($issue['message']) > 65535 ||
+                (
+                    isset($issue['recommendation']) &&
+                    (
+                        ! is_string($issue['recommendation']) ||
+                        strlen($issue['recommendation']) > 65535
+                    )
+                )
+            ) {
+                return new WP_Error(
+                    'asr_invalid_issue_structure',
+                    __('An analysis issue contains invalid data.', 'ai-shopping-ready')
+                );
+            }
+        }
+
+        // 12. Verify total issues count.
+        if (
+            ! isset($analysis_result['total_issues']) ||
+            ! is_int($analysis_result['total_issues']) ||
+            $analysis_result['total_issues'] !== count($analysis_result['issues'])
+        ) {
+            return new WP_Error(
+                'asr_issue_count_mismatch',
+                __('Total issues count does not match the analysis issues.', 'ai-shopping-ready')
+            );
+        }
+
+        return true;
+    }
+
 }
