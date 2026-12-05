@@ -90,7 +90,7 @@ class ASR_Product_Test
         }
 
         $test_result = null;
-        $error = null;
+        $error       = null;
 
         if (isset($_POST['asr_test_product'])) {
 
@@ -108,7 +108,7 @@ class ASR_Product_Test
                 $error = 'Please enter a valid product ID.';
             } else {
 
-                // Step 1: Retrieve product.
+                // Step 1: Retrieve WooCommerce product.
                 $product = $this->product_repository->get_product(
                     $product_id
                 );
@@ -121,80 +121,54 @@ class ASR_Product_Test
                     $error = 'Product not found.';
                 } else {
 
-                    // Step 2: Extract product information.
-                    $product_data = $this->product_data->extract($product);
+                    // Step 2: Extract standardized product data.
+                    $product_data = $this->product_data->extract(
+                        $product
+                    );
 
                     if (is_wp_error($product_data)) {
 
                         $error = $product_data->get_error_message();
                     } else {
 
-                        // Step 2.1: Validate extracted product information.
-                        $analysis_result = $this->product_analyzer->analyze(
-                            $product_data
-                        );
+                        // Step 3: Extract product categories.
+                        $categories = $this->product_taxonomy
+                            ->get_product_categories($product);
 
-                        if (is_wp_error($analysis_result)) {
+                        // Step 4: Extract product tags.
+                        $tags = $this->product_taxonomy
+                            ->get_product_tags($product);
 
-                            $error = $analysis_result->get_error_message();
+                        if (is_wp_error($categories)) {
+
+                            $error = $categories->get_error_message();
+                        } elseif (is_wp_error($tags)) {
+
+                            $error = $tags->get_error_message();
                         } else {
 
-                            // Step 3: Extract product categories.
-                            $categories = $this->product_taxonomy->get_product_categories(
-                                $product
-                            );
+                            // Step 5: Execute centralized product analysis.
+                            $analysis_result = $this->product_analyzer
+                                ->analyze($product_data);
 
-                            // Step 4: Extract product tags.
-                            $tags = $this->product_taxonomy->get_product_tags(
-                                $product
-                            );
+                            if (is_wp_error($analysis_result)) {
 
-                            if (is_wp_error($categories)) {
-
-                                $error = $categories->get_error_message();
-                            } elseif (is_wp_error($tags)) {
-
-                                $error = $tags->get_error_message();
+                                $error = $analysis_result->get_error_message();
                             } else {
 
-                                // Step 5: Run product completeness analysis.
-                                $analysis_result = $this->product_analyzer->analyze(
-                                    $product_data
+                                // Step 6: Prepare final testing result.
+                                $test_result = array(
+                                    'product'    => $product_data,
+                                    'categories' => $categories,
+                                    'tags'       => $tags,
+                                    'analysis'   => $analysis_result,
                                 );
-
-                                // Handle completeness analysis errors.
-                                if (is_wp_error($analysis_result)) {
-
-                                    $error = $analysis_result->get_error_message();
-                                } else {
-
-                                    // Step 6: Calculate product analysis score.
-                                    $analysis_result = $this->product_analyzer->analyze(
-                                        $product_data
-                                    );
-
-                                    // Handle product scoring errors.
-                                    if (is_wp_error($analysis_result)) {
-
-                                        $error = $analysis_result->get_error_message();
-                                    } else {
-
-                                        // Step 7: Prepare final testing result.
-                                        $test_result = array(
-                                            'product'      => $product_data,
-                                            'categories'   => $categories,
-                                            'tags'         => $tags,
-                                            'analysis'     => $analysis_result,
-                                        );
-                                    }
-                                }
                             }
                         }
                     }
                 }
             }
         }
-
 ?>
 
         <div class="wrap">
