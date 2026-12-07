@@ -225,7 +225,7 @@ class ASR_Analysis_Repository
         if (
             abs(
                 round($calculated_score, 2) -
-                (float) $scoring['overall_score']
+                    (float) $scoring['overall_score']
             ) > 0.000001
         ) {
             return new WP_Error(
@@ -298,4 +298,100 @@ class ASR_Analysis_Repository
         return true;
     }
 
+
+
+    /**
+     * Insert the parent product analysis record.
+     *
+     * @param array       $product_data          Standardized product data.
+     * @param array       $analysis_result       Validated analysis result.
+     * @param string|null $analysis_started_at   Analysis start time in UTC.
+     * @param string|null $analysis_completed_at Analysis completion time in UTC.
+     *
+     * @return int|WP_Error
+     */
+    private function insert_analysis(
+        $product_data,
+        $analysis_result,
+        $analysis_started_at = null,
+        $analysis_completed_at = null
+    ) {
+
+        // 1. Encode product data into a JSON snapshot.
+        $product_snapshot = wp_json_encode($product_data);
+
+        if (false === $product_snapshot) {
+            return new WP_Error(
+                'asr_snapshot_encoding_failed',
+                __(
+                    'Unable to encode the product data snapshot.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 2. Get the current database record creation time in UTC.
+        $created_at = current_time('mysql', true);
+
+        // 3. Prepare the analysis record.
+        $data = array(
+            'product_id'            => (int) $product_data['id'],
+            'analysis_version'      => '1.0.0',
+            'status'                => 'completed',
+            'overall_score'         => (float) $analysis_result['scoring']['overall_score'],
+            'product_data_snapshot' => $product_snapshot,
+            'analysis_started_at'   => $analysis_started_at,
+            'analysis_completed_at' => $analysis_completed_at,
+            'created_at'            => $created_at,
+        );
+
+        // 4. Define database value formats.
+        $formats = array(
+            '%d',
+            '%s',
+            '%s',
+            '%f',
+            '%s',
+            '%s',
+            '%s',
+            '%s',
+        );
+
+        // 5. Insert the analysis record.
+        $inserted = $this->wpdb->insert(
+            $this->tables['product_analysis'],
+            $data,
+            $formats
+        );
+
+        // 6. Handle database insertion failure.
+        if (false === $inserted) {
+
+            return new WP_Error(
+                'asr_analysis_insert_failed',
+                __(
+                    'Unable to save the product analysis record.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 7. Retrieve the generated analysis ID.
+        $analysis_id = (int) $this->wpdb->insert_id;
+
+        // 8. Verify the generated analysis ID.
+        if ($analysis_id <= 0) {
+
+            return new WP_Error(
+                'asr_invalid_analysis_id',
+                __(
+                    'Unable to retrieve a valid analysis ID.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 9. Return the parent analysis identifier.
+        return $analysis_id;
+    }
 }
