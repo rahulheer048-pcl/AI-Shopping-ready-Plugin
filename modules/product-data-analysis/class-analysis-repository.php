@@ -379,7 +379,7 @@ class ASR_Analysis_Repository
         // 7. Retrieve the generated analysis ID.
         $analysis_id = (int) $this->wpdb->insert_id;
 
-        // 8. Verify the generated analysis ID.
+        // 8. Verify the generated analysis ID is valid or not.
         if ($analysis_id <= 0) {
 
             return new WP_Error(
@@ -393,5 +393,386 @@ class ASR_Analysis_Repository
 
         // 9. Return the parent analysis identifier.
         return $analysis_id;
+    }
+
+
+    /**
+     * Save individual field scores for a product analysis.
+     *
+     * Must be called within the analysis persistence transaction
+     * after the analysis data has been validated.
+     *
+     * @param int   $analysis_id  Parent analysis identifier.
+     * @param array $field_scores Validated field-level scores.
+     *
+     * @return true|WP_Error
+     */
+    private function save_scores(
+        $analysis_id,
+        $field_scores
+    ) {
+
+        // 1. Validate the parent analysis ID.
+        if (
+            ! is_int($analysis_id) ||
+            $analysis_id <= 0
+        ) {
+            return new WP_Error(
+                'asr_invalid_analysis_id',
+                __(
+                    'Invalid analysis ID provided for saving scores.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 2. Validate the field scores structure.
+        if (
+            ! is_array($field_scores) ||
+            empty($field_scores)
+        ) {
+            return new WP_Error(
+                'asr_invalid_field_scores',
+                __(
+                    'Field scores are missing or invalid.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 3. Generate a common creation timestamp in UTC.
+        $created_at = current_time('mysql', true);
+
+        // 4. Define database value formats.
+        $formats = array(
+            '%d',
+            '%s',
+            '%f',
+            '%f',
+            '%f',
+            '%s',
+        );
+
+        // 5. Iterate through individual field scores.
+        foreach ($field_scores as $field => $field_score) {
+
+            // 6. Prepare the score record.
+            $data = array(
+                'analysis_id'       => $analysis_id,
+                'category'          => $field,
+                'score'             => (float) $field_score['score'],
+                'max_score'         => 100.00,
+                'weight_percentage' => (float) $field_score['weight'],
+                'created_at'        => $created_at,
+            );
+
+            // 7. Insert the score record.
+            $inserted = $this->wpdb->insert(
+                $this->tables['product_scores'],
+                $data,
+                $formats
+            );
+
+            // 8. Handle insertion failure.
+            if (1 !== $inserted) {
+
+                return new WP_Error(
+                    'asr_score_insert_failed',
+                    sprintf(
+                        __(
+                            'Unable to save the score for field: %s.',
+                            'ai-shopping-ready'
+                        ),
+                        $field
+                    )
+                );
+            }
+        }
+
+        // 9. All field scores were saved successfully.
+        return true;
+    }
+
+
+    /**
+     * Save identified issues for a product analysis.
+     *
+     * Must be called within the analysis persistence transaction
+     * after the analysis data has been validated.
+     *
+     * @param int   $analysis_id Parent analysis identifier.
+     * @param array $issues      Validated analysis issues.
+     *
+     * @return true|WP_Error
+     */
+    private function save_issues(
+        $analysis_id,
+        $issues
+    ) {
+
+        // 1. Validate the parent analysis ID.
+        if (
+            ! is_int($analysis_id) ||
+            $analysis_id <= 0
+        ) {
+            return new WP_Error(
+                'asr_invalid_analysis_id',
+                __(
+                    'Invalid analysis ID provided for saving issues.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 2. Validate the issues structure.
+        if (! is_array($issues)) {
+
+            return new WP_Error(
+                'asr_invalid_analysis_issues',
+                __(
+                    'Analysis issues must be provided as an array.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 3. Handle an analysis with no identified issues.
+        if (empty($issues)) {
+
+            return true;
+        }
+
+        // 4. Generate a common creation timestamp in UTC.
+        $created_at = current_time('mysql', true);
+
+        // 5. Define database value formats.
+        $formats = array(
+            '%d',
+            '%s',
+            '%s',
+            '%s',
+            '%s',
+            '%s',
+            '%s',
+        );
+
+        // 6. Iterate through identified analysis issues.
+        foreach ($issues as $issue) {
+
+            // 7. Prepare the issue record.
+            $data = array(
+                'analysis_id'    => $analysis_id,  // if we directly use product_id against the issue then it will be difficult to distinguish the current and previous analysis issues. so we are using analysis_id to identify the issue belongs to which analysis.
+                'issue_code'     => $issue['issue_code'], // suppose in case if the issue message will be chnaged then we can identify the issue using issue_code
+                'field_name'     => $issue['field_name'],
+                'severity'       => $issue['severity'], // severrity will represent the seriousness of the severity issue.
+                'message'        => $issue['message'],
+                'recommendation' => $issue['recommendation'] ?? null,
+                'created_at'     => $created_at,
+            );
+
+            // this will store the issue record in the  databse against the analysis like this.
+            //             $issues = array(
+
+            //     array(
+            //         'issue_code' => 'missing_processor',
+            //         'field_name' => 'processor',
+            //         'severity'   => 'warning',
+            //         'message'    => 'Processor model is missing.',
+            //         'recommendation' => 'Provide the exact processor model.',
+            //     ),
+
+            //     array(
+            //         'issue_code' => 'missing_ram',
+            //         'field_name' => 'ram',
+            //         'severity'   => 'warning',
+            //         'message'    => 'RAM capacity is missing.',
+            //         'recommendation' => 'Provide the RAM capacity.',
+            //     ),
+
+            //     array(
+            //         'issue_code' => 'missing_storage',
+            //         'field_name' => 'storage',
+            //         'severity'   => 'warning',
+            //         'message'    => 'Storage capacity is missing.',
+            //         'recommendation' => 'Provide storage capacity and type.',
+            //     ),
+
+            // );
+
+            // 8. Insert the issue record.
+            $inserted = $this->wpdb->insert(
+                $this->tables['analysis_issues'],
+                $data,
+                $formats
+            );
+
+            // 9. Handle database insertion failure.
+            if (1 !== $inserted) {
+
+                return new WP_Error(
+                    'asr_issue_insert_failed',
+                    sprintf(
+                        /* translators: %s: Analysis issue code. */
+                        __(
+                            'Unable to save analysis issue: %s.',
+                            'ai-shopping-ready'
+                        ),
+                        $issue['issue_code']
+                    )
+                );
+            }
+        }
+
+        // 10. All analysis issues were saved successfully.
+        return true;
+    }
+
+
+    /**
+     * Save a complete product analysis within a database transaction.
+     *
+     * @param array       $product_data          Standardized product data.
+     * @param array       $analysis_result       Product analysis result.
+     * @param string|null $analysis_started_at   Analysis start time in UTC.
+     * @param string|null $analysis_completed_at Analysis completion time in UTC.
+     *
+     * @return int|WP_Error
+     */
+    public function save_analysis(
+        $product_data,
+        $analysis_result,
+        $analysis_started_at = null,
+        $analysis_completed_at = null
+    ) {
+
+        // 1. Validate the complete analysis payload.
+        $validation = $this->validate_analysis_data(
+            $product_data,
+            $analysis_result
+        );
+
+        if (is_wp_error($validation)) {
+            return $validation;
+        }
+
+        // 2. Start the database transaction.
+        $transaction_started = $this->wpdb->query(
+            'START TRANSACTION'
+        );
+
+        if (false === $transaction_started) {
+
+            return new WP_Error(
+                'asr_transaction_start_failed',
+                __(
+                    'Unable to start the analysis database transaction.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        try {
+
+            // 3. Insert the parent analysis record.
+            $analysis_id = $this->insert_analysis(
+                $product_data,
+                $analysis_result,
+                $analysis_started_at,
+                $analysis_completed_at
+            );
+
+            if (is_wp_error($analysis_id)) {
+                return $this->rollback_analysis($analysis_id);
+            }
+
+            // 4. Save individual field scores.
+            $scores_saved = $this->save_scores(
+                $analysis_id,
+                $analysis_result['scoring']['field_scores']
+            );
+
+            if (is_wp_error($scores_saved)) {
+                return $this->rollback_analysis($scores_saved);
+            }
+
+            // 5. Save identified analysis issues.
+            $issues_saved = $this->save_issues(
+                $analysis_id,
+                $analysis_result['issues']
+            );
+
+            if (is_wp_error($issues_saved)) {
+                return $this->rollback_analysis($issues_saved);
+            }
+
+            // 6. Commit the complete transaction.
+            $committed = $this->wpdb->query('COMMIT');
+
+            if (false === $committed) {
+
+                return $this->rollback_analysis(
+                    new WP_Error(
+                        'asr_transaction_commit_failed',
+                        __(
+                            'Unable to confirm that the analysis was saved.',
+                            'ai-shopping-ready'
+                        )
+                    )
+                );
+            }
+
+            // 7. Return the successfully persisted analysis ID.
+            return $analysis_id;
+        } catch (\Throwable $exception) {
+
+            // 8. Handle unexpected execution failures.
+            return $this->rollback_analysis(
+                new WP_Error(
+                    'asr_analysis_persistence_failed',
+                    __(
+                        'An unexpected error occurred while saving the analysis.',
+                        'ai-shopping-ready'
+                    )
+                )
+            );
+        }
+    }
+
+
+    /**
+     * Roll back the analysis transaction and return an error.
+     *
+     * @param WP_Error $error Original persistence error.
+     *
+     * @return WP_Error
+     */
+    private function rollback_analysis($error)
+    {
+        try {
+
+            // 1. Attempt to roll back the transaction.
+            $rolled_back = $this->wpdb->query('ROLLBACK');
+        } catch (\Throwable $exception) {
+
+            $rolled_back = false;
+        }
+
+        // 2. Handle rollback failure.
+        if (false === $rolled_back) {
+
+            return new WP_Error(
+                'asr_transaction_rollback_failed',
+                __(
+                    'Unable to confirm that the analysis transaction was rolled back.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'original_error_code' => $error->get_error_code(),
+                )
+            );
+        }
+
+        // 3. Return the original persistence error.
+        return $error;
     }
 }
