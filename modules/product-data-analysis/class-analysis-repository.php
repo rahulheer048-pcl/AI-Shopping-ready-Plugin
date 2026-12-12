@@ -739,7 +739,7 @@ class ASR_Analysis_Repository
                 ); 
 
             }
-
+                                                                                                                                  
             // 7. Return the successfully persisted analysis ID.
             return $analysis_id;
         } catch (\Throwable $exception) {
@@ -794,4 +794,211 @@ class ASR_Analysis_Repository
         // 3. Return the original persistence error.
         return $error;
     }
-}
+
+
+    /**
+     * Retrieve a complete saved product analysis.
+     *
+     * @param int|string $analysis_id Analysis identifier.
+     *
+     * @return array|WP_Error
+     */
+    public function get_analysis($analysis_id)
+    {
+
+        // 1. Validate the analysis ID.
+        $analysis_id = filter_var(
+            $analysis_id,
+            FILTER_VALIDATE_INT,
+            array(
+                'options' => array(
+                    'min_range' => 1,
+                ),
+            )
+        );
+
+        if (false === $analysis_id) {
+
+            return new WP_Error(
+                'asr_invalid_analysis_id',
+                __(
+                    'Invalid analysis ID.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 2. Retrieve the parent analysis record.
+        $analysis = $this->wpdb->get_row(
+            $this->wpdb->prepare(
+                "SELECT *
+                 FROM {$this->tables['product_analysis']}
+                 WHERE analysis_id = %d",
+                $analysis_id
+            ),
+            ARRAY_A
+        );
+
+        // 3. Handle database query failure.
+        if ('' !== $this->wpdb->last_error) {
+
+            return new WP_Error(
+                'asr_analysis_query_failed',
+                __(
+                    'Unable to retrieve the product analysis.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 4. Handle a non-existent analysis.
+        if (null === $analysis) {
+
+            return new WP_Error(
+                'asr_analysis_not_found',
+                __(
+                    'The requested analysis does not exist.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 5. Retrieve individual field scores.
+        $scores = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT *
+                 FROM {$this->tables['product_scores']}
+                 WHERE analysis_id = %d
+                 ORDER BY score_id ASC",
+                $analysis_id
+            ),
+            ARRAY_A
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            ! is_array($scores)
+        ) {
+
+            return new WP_Error(
+                'asr_scores_query_failed',
+                __(
+                    'Unable to retrieve the analysis scores.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 6. Check for missing score records.
+        if (empty($scores)) {
+
+            return new WP_Error(
+                'asr_analysis_scores_missing',
+                __(
+                    'The saved analysis does not contain score records.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 7. Retrieve identified analysis issues.
+        $issues = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT *
+                 FROM {$this->tables['analysis_issues']}
+                 WHERE analysis_id = %d
+                 ORDER BY issue_id ASC",
+                $analysis_id
+            ),
+            ARRAY_A
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            ! is_array($issues)
+        ) {
+
+            return new WP_Error(
+                'asr_issues_query_failed',
+                __(
+                    'Unable to retrieve the analysis issues.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 8. Decode the stored product data snapshot.
+        $product_snapshot = json_decode(
+            (string) $analysis['product_data_snapshot'],
+            true
+        );
+
+        if (
+            JSON_ERROR_NONE !== json_last_error() ||
+            ! is_array($product_snapshot) ||
+            empty($product_snapshot)
+        ) {
+
+            return new WP_Error(
+                'asr_invalid_product_snapshot',
+                __(
+                    'The saved product data snapshot is invalid.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // 9. Normalize parent analysis data types.
+        $analysis['analysis_id'] =
+            (int) $analysis['analysis_id'];
+
+        $analysis['product_id'] =
+            (int) $analysis['product_id'];
+
+        $analysis['overall_score'] =
+            null === $analysis['overall_score']
+            ? null
+            : (float) $analysis['overall_score'];
+                                                                                              
+        $analysis['product_data_snapshot'] =
+            $product_snapshot;
+
+        // 10. Normalize individual score data types.
+        foreach ($scores as $index => $score) {
+
+            $scores[$index]['score_id'] =
+                (int) $score['score_id'];
+
+            $scores[$index]['analysis_id'] =
+                (int) $score['analysis_id'];
+
+            $scores[$index]['score'] =
+                (float) $score['score'];
+
+            $scores[$index]['max_score'] =
+                (float) $score['max_score'];
+
+            $scores[$index]['weight_percentage'] =
+                (float) $score['weight_percentage'];
+        }
+
+        // 11. Normalize issue identifiers.
+        foreach ($issues as $index => $issue) {
+
+            $issues[$index]['issue_id'] =
+                (int) $issue['issue_id'];
+
+            $issues[$index]['analysis_id'] =
+                (int) $issue['analysis_id'];
+        }
+
+        // 12. Return the complete analysis result.
+        return array(
+            'analysis'     => $analysis, 
+            'scores'       => $scores,
+            'issues'       => $issues,
+            'total_scores' => count($scores),
+            'total_issues' => count($issues),
+        );
+    }
+}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
