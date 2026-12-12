@@ -676,7 +676,7 @@ class ASR_Analysis_Repository
         $transaction_started = $this->wpdb->query(
             'START TRANSACTION'
         );
-                                                                                                                                                        
+
         if (false === $transaction_started) { // this check is very important because it will checks if the transaction is started or not. if in case transaction will not start this check will be executed and returns error.
 
             return new WP_Error(
@@ -687,11 +687,11 @@ class ASR_Analysis_Repository
                 )
             );
         }
-        
+
 
         try {
 
-            // 3. Insert the parent analysis record.
+            // 3. Insert the parent analysis record and retrieve the generated analysis ID.
             $analysis_id = $this->insert_analysis(
                 $product_data,
                 $analysis_result,
@@ -699,16 +699,18 @@ class ASR_Analysis_Repository
                 $analysis_completed_at
             );
 
+            // if the analysis_id is not valid the following statement will be executed and it will rollback the transaction and return the error.
             if (is_wp_error($analysis_id)) {
                 return $this->rollback_analysis($analysis_id);
             }
 
-            // 4. Save individual field scores.
+            // 4. Save individual field scores with the analysis ID.
             $scores_saved = $this->save_scores(
                 $analysis_id,
                 $analysis_result['scoring']['field_scores']
             );
 
+            // if the scores_saved is not valid the following statement will be executed and it will rollback the transaction and return the error.
             if (is_wp_error($scores_saved)) {
                 return $this->rollback_analysis($scores_saved);
             }
@@ -719,13 +721,15 @@ class ASR_Analysis_Repository
                 $analysis_result['issues']
             );
 
+            // if the issues_saved is not valid the following statement will be executed and it will rollback the transaction and return the error.
             if (is_wp_error($issues_saved)) {
                 return $this->rollback_analysis($issues_saved);
             }
 
-            // 6. Commit the complete transaction.
+            // 6. Commit gives the instruction to MYSQL to complete the transacation and confirm the finalized changes.
             $committed = $this->wpdb->query('COMMIT');
 
+            // if the commmit is not valid or the commit is failed to execute then it will rollback the transaction and return the error.
             if (false === $committed) {
 
                 return $this->rollback_analysis(
@@ -736,13 +740,12 @@ class ASR_Analysis_Repository
                             'ai-shopping-ready'
                         )
                     )
-                ); 
-
+                );
             }
-                                                                                                                                  
+
             // 7. Return the successfully persisted analysis ID.
             return $analysis_id;
-        } catch (\Throwable $exception) {
+        } catch (\Throwable $exception) {   // \Throwbale can handle both Interface_Exception and PHP errors object.
 
             // 8. Handle unexpected execution failures.
             return $this->rollback_analysis(
@@ -796,6 +799,7 @@ class ASR_Analysis_Repository
     }
 
 
+
     /**
      * Retrieve a complete saved product analysis.
      *
@@ -816,7 +820,7 @@ class ASR_Analysis_Repository
                 ),
             )
         );
-
+        // if the analysis_id is not valid then it will return the error.
         if (false === $analysis_id) {
 
             return new WP_Error(
@@ -829,18 +833,18 @@ class ASR_Analysis_Repository
         }
 
         // 2. Retrieve the parent analysis record.
-        $analysis = $this->wpdb->get_row(
+        $analysis = $this->wpdb->get_row( // get_row() is used to retrieve a single row from the database. it will return the result as an object.
             $this->wpdb->prepare(
                 "SELECT *
                  FROM {$this->tables['product_analysis']}
                  WHERE analysis_id = %d",
                 $analysis_id
             ),
-            ARRAY_A
+            ARRAY_A // this will returns the result as an associative array.
         );
 
         // 3. Handle database query failure.
-        if ('' !== $this->wpdb->last_error) {
+        if ('' !== $this->wpdb->last_error) {  // $this->wpdb->last_error method will returns error message related to last database Operation. if there is any error in the last database operation then it will return the error message otherwise it will return empty string.
 
             return new WP_Error(
                 'asr_analysis_query_failed',
@@ -851,7 +855,7 @@ class ASR_Analysis_Repository
             );
         }
 
-        // 4. Handle a non-existent analysis.
+        // 4. Handle a non-existent analysis and return an error.
         if (null === $analysis) {
 
             return new WP_Error(
@@ -864,7 +868,7 @@ class ASR_Analysis_Repository
         }
 
         // 5. Retrieve individual field scores.
-        $scores = $this->wpdb->get_results(
+        $scores = $this->wpdb->get_results( // get_results() is used to retrieve multiple rows from the database. it will return the result as an array of objects.
             $this->wpdb->prepare(
                 "SELECT *
                  FROM {$this->tables['product_scores']}
@@ -937,7 +941,10 @@ class ASR_Analysis_Repository
             JSON_ERROR_NONE !== json_last_error() ||
             ! is_array($product_snapshot) ||
             empty($product_snapshot)
-        ) {
+        )
+        // this check will verify if JSOn decoding is Sucessful or not, if Decoded data is in array format and snapshot is empty.
+
+        {
 
             return new WP_Error(
                 'asr_invalid_product_snapshot',
@@ -949,6 +956,8 @@ class ASR_Analysis_Repository
         }
 
         // 9. Normalize parent analysis data types.
+
+        // this will convert the analysis_id and product_id to integer and overall_score to float and product_data_snapshot to array.
         $analysis['analysis_id'] =
             (int) $analysis['analysis_id'];
 
@@ -959,11 +968,13 @@ class ASR_Analysis_Repository
             null === $analysis['overall_score']
             ? null
             : (float) $analysis['overall_score'];
-                                                                                              
+
         $analysis['product_data_snapshot'] =
             $product_snapshot;
 
         // 10. Normalize individual score data types.
+
+        // this will convert the score_id and analysis_id to integer and score, max_score, weight_percentage to float.
         foreach ($scores as $index => $score) {
 
             $scores[$index]['score_id'] =
@@ -994,11 +1005,11 @@ class ASR_Analysis_Repository
 
         // 12. Return the complete analysis result.
         return array(
-            'analysis'     => $analysis, 
+            'analysis'     => $analysis,
             'scores'       => $scores,
             'issues'       => $issues,
             'total_scores' => count($scores),
             'total_issues' => count($issues),
         );
     }
-}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
+}
