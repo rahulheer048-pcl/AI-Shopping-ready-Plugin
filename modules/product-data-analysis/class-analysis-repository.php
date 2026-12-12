@@ -645,22 +645,39 @@ class ASR_Analysis_Repository
         $analysis_completed_at = null
     ) {
 
-        // 1. Validate the complete analysis payload.
+        // 1. Validate the complete analysis payload, this will checks that if product data and analysis resuly is valid or not.
         $validation = $this->validate_analysis_data(
             $product_data,
             $analysis_result
         );
 
+        // if there is any error in the above protion then the following code will be executed.
+
         if (is_wp_error($validation)) {
             return $validation;
         }
+
+        // we have Implemented the validation logic to ensure if data is valid or not because if the data is invalid then no need to start transaction.
 
         // 2. Start the database transaction.
         $transaction_started = $this->wpdb->query(
             'START TRANSACTION'
         );
 
-        if (false === $transaction_started) {
+        // if there is any error in the above protion then the following code will be executed.
+
+        if (is_wp_error($validation)) {
+            return $validation;
+        }
+
+        // we have Implemented the validation logic to ensure if data is valid or not because if the data is invalid then no need to start transaction.
+
+        // 2. Start the database transaction.
+        $transaction_started = $this->wpdb->query(
+            'START TRANSACTION'
+        );
+                                                                                                                                                        
+        if (false === $transaction_started) { // this check is very important because it will checks if the transaction is started or not. if in case transaction will not start this check will be executed and returns error.
 
             return new WP_Error(
                 'asr_transaction_start_failed',
@@ -670,6 +687,7 @@ class ASR_Analysis_Repository
                 )
             );
         }
+        
 
         try {
 
@@ -718,7 +736,8 @@ class ASR_Analysis_Repository
                             'ai-shopping-ready'
                         )
                     )
-                );
+                ); 
+
             }
 
             // 7. Return the successfully persisted analysis ID.
@@ -758,7 +777,7 @@ class ASR_Analysis_Repository
         }
 
         // 2. Handle rollback failure.
-        if (false === $rolled_back) {
+        if (false === $rolled_back) { // this is used to handle the rollback failure suose in case if database connection is unavailable then it will be the rollback==false.
 
             return new WP_Error(
                 'asr_transaction_rollback_failed',
