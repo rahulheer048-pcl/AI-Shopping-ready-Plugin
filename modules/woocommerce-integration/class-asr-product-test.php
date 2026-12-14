@@ -129,15 +129,13 @@ class ASR_Product_Test
                     if (is_wp_error($product_data)) {
 
                         $error = $product_data->get_error_message();
+                        return;
                     } else {
 
                         // Step 3: Extract product categories.
-                        $categories = $this->product_taxonomy
-                            ->get_product_categories($product);
+                        $categories = $product_data['taxonomy']['categories'];
 
-                        // Step 4: Extract product tags.
-                        $tags = $this->product_taxonomy
-                            ->get_product_tags($product);
+                        $tags = $product_data['taxonomy']['tags'];
 
                         if (is_wp_error($categories)) {
 

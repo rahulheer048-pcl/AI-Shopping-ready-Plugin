@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 /**
  * The core plugin class.
@@ -160,12 +160,21 @@ class ASR_Core
 
         $this->woocommerce_compatibility = new ASR_WooCommerce_Compatibility();
 
-        $this->product_repository = new ASR_Product_Repository();
+        $this->product_repository =
+            new ASR_Product_Repository();
 
-        $this->product_data = new ASR_Product_Data();
+        $this->product_taxonomy =
+            new ASR_Product_Taxonomy();
+
+        $this->product_data =
+            new ASR_Product_Data(
+                $this->product_taxonomy
+            );
 
         // Initialize product validator.
         $this->product_validator = new ASR_Product_Validator();
+
+
 
         // Initialize product completeness analyzer.
         $this->product_completeness = new ASR_Product_Completeness();
@@ -179,7 +188,7 @@ class ASR_Core
             $this->product_completeness,
             $this->product_analysis_score
         );
-        $this->product_taxonomy = new ASR_Product_Taxonomy();
+
 
 
         $this->admin = new ASR_Admin(
