@@ -13,6 +13,13 @@ if (! defined('ABSPATH')) {
 class ASR_Product_Data
 {
 
+    /**
+     * Standardized product data contract version.
+     *
+     * @var string
+     */
+    const DATA_CONTRACT_VERSION = '1.0.0';
+
 
     /**
      * Product taxonomy extractor instance.
@@ -45,30 +52,73 @@ class ASR_Product_Data
     public function extract($product)
     {
 
-        // Validate product object.
+        // Validate the WooCommerce product object.
         if (! $product instanceof WC_Product) {
 
             return new WP_Error(
                 'asr_invalid_product',
-                'Invalid WooCommerce product object.'
+                __(
+                    'Invalid WooCommerce product object.',
+                    'ai-shopping-ready'
+                )
             );
         }
 
+        // Retrieve and validate the product ID.
+        $product_id = $product->get_id();
+
+        if (! is_int($product_id) || $product_id <= 0) {
+
+            return new WP_Error(
+                'asr_invalid_product_id',
+                __(
+                    'A valid saved WooCommerce product is required.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // Initialize recoverable extraction issues.
+        $extraction_issues = array();
+
+        // Initialize the per-product image metadata cache.
+        $image_cache = array();
+
         // Extract normalized product attributes.
-        $attributes = $this->extract_attributes($product);
+        $attributes = $this->extract_attributes(
+            $product,
+            $extraction_issues
+        );
 
         // Handle attribute extraction errors.
         if (is_wp_error($attributes)) {
             return $attributes;
         }
 
+        // Retrieve assigned variation IDs once.
+        $variation_ids = $product instanceof WC_Product_Variable
+            ? $product->get_children()
+            : array();
+
         // Extract normalized product variations.
-        $variations = $this->extract_variations($product);
+        $variations = $this->extract_variations(
+            $product,
+            $extraction_issues,
+            $variation_ids,
+            $image_cache
+        );
 
         // Handle variation extraction errors.
         if (is_wp_error($variations)) {
             return $variations;
         }
+
+        // Calculate variation extraction counts.
+        $assigned_variation_count  = count($variation_ids);
+        $extracted_variation_count = count($variations);
+
+        $skipped_variation_count =
+            $assigned_variation_count - $extracted_variation_count;
 
         $taxonomy = $this->extract_taxonomy($product);
 
@@ -76,18 +126,36 @@ class ASR_Product_Data
             return $taxonomy;
         }
 
+        // Retrieve product dates for reuse.
+        $date_created  = $product->get_date_created();
+        $date_modified = $product->get_date_modified();
+
+
+
+        // Extract standardized product identifiers once.
+        $identifiers = $this->extract_identifiers($product);
+
+        // Extract normalized product image information once.
+        $images = $this->extract_product_images(
+            $product,
+            $image_cache,
+            $extraction_issues
+        );
+
         // Extract basic product information.
         $product_data = array(
 
-            'id'   => $product->get_id(),
+            'data_contract_version' => self::DATA_CONTRACT_VERSION,
+
+            'id' => $product_id,
 
             'name' => $product->get_name(),
 
             'slug' => $product->get_slug(),
 
-            'sku'  => $product->get_sku(),
+            'sku' => $identifiers['sku'],
 
-            'identifiers' => $this->extract_identifiers($product),
+            'identifiers' => $identifiers,
 
             'type' => $product->get_type(),
 
@@ -103,12 +171,17 @@ class ASR_Product_Data
 
             'permalink' => $product->get_permalink(),
 
-            'regular_price' => $product->get_regular_price(),
+            'regular_price' => $this->normalize_numeric_string(
+                $product->get_regular_price()
+            ),
 
-            'sale_price' => $product->get_sale_price(),
+            'sale_price' => $this->normalize_numeric_string(
+                $product->get_sale_price()
+            ),
 
-            'price' => $product->get_price(),
-
+            'price' => $this->normalize_numeric_string(
+                $product->get_price()
+            ),
             'currency' => get_woocommerce_currency(),
 
             'on_sale' => $product->is_on_sale(),
@@ -119,30 +192,39 @@ class ASR_Product_Data
 
             'manage_stock' => $product->get_manage_stock(),
 
-            'weight' => $product->get_weight(),
 
+
+
+            'weight' => $this->normalize_numeric_string(
+                $product->get_weight()
+            ),
             'weight_unit' => get_option(
                 'woocommerce_weight_unit',
                 'kg'
             ),
 
-            'length' => $product->get_length(),
+            'length' => $this->normalize_numeric_string(
+                $product->get_length()
+            ),
 
-            'width' => $product->get_width(),
+            'width' => $this->normalize_numeric_string(
+                $product->get_width()
+            ),
 
-            'height' => $product->get_height(),
+            'height' => $this->normalize_numeric_string(
+                $product->get_height()
+            ),
 
             'dimension_unit' => get_option(
                 'woocommerce_dimension_unit',
                 'cm'
             ),
 
-            'image_id' => $product->get_image_id(),
+            'image_id' => $images['featured_image_id'],
 
-            'gallery_image_ids' =>
-            $product->get_gallery_image_ids(),
+            'gallery_image_ids' => $images['gallery_image_ids'],
 
-            'images' => $this->extract_product_images($product),
+            'images' => $images,
 
             'category_ids' => $product->get_category_ids(),
 
@@ -152,17 +234,46 @@ class ASR_Product_Data
 
             'attributes' => $attributes,
 
-            'variation_count' => count($variations),
+            'variation_count' => $extracted_variation_count,
+
+            'variation_summary' => array(
+
+                'assigned_count' => $assigned_variation_count,
+
+                'extracted_count' => $extracted_variation_count,
+
+                'skipped_count' => $skipped_variation_count,
+
+                'is_complete' => 0 === $skipped_variation_count,
+            ),
 
             'variations' => $variations,
 
-            'created_at' => $product->get_date_created()
-                ? $product->get_date_created()->date('Y-m-d H:i:s')
+            'created_at' => $date_created
+                ? $date_created->date('Y-m-d H:i:s')
                 : null,
 
-            'updated_at' => $product->get_date_modified()
-                ? $product->get_date_modified()->date('Y-m-d H:i:s')
+            'updated_at' => $date_modified
+                ? $date_modified->date('Y-m-d H:i:s')
                 : null,
+
+            'created_at_utc' => $date_created
+                ? gmdate(
+                    'Y-m-d\TH:i:s\Z',
+                    $date_created->getTimestamp()
+                )
+                : null,
+
+            'updated_at_utc' => $date_modified
+                ? gmdate(
+                    'Y-m-d\TH:i:s\Z',
+                    $date_modified->getTimestamp()
+                )
+                : null,
+
+            'extraction' => $this->build_extraction_summary(
+                $extraction_issues
+            ),
 
         );
 
@@ -171,15 +282,75 @@ class ASR_Product_Data
 
 
     /**
+     * Add a recoverable product extraction issue.
+     *
+     * @param array  $issues         Extraction issue collection.
+     * @param string $issue_code     Machine-readable issue code.
+     * @param string $field_name     Affected product field.
+     * @param string $message        Issue description.
+     * @param string $recommendation Recommended corrective action.
+     * @param array  $context        Additional issue information.
+     *
+     * @return void
+     */
+    private function add_extraction_issue(
+        array &$issues,
+        string $issue_code,
+        string $field_name,
+        string $message,
+        string $recommendation,
+        array $context = array()
+    ): void {
+
+        $issues[] = array(
+            'issue_code'     => $issue_code,
+            'field_name'     => $field_name,
+            'severity'       => 'warning',
+            'message'        => $message,
+            'recommendation' => $recommendation,
+            'context'        => $context,
+        );
+    }
+
+
+    /**
+     * Build the standardized extraction summary.
+     *
+     * @param array $issues Recoverable extraction issues.
+     *
+     * @return array
+     */
+    private function build_extraction_summary(
+        array $issues
+    ): array {
+
+        return array(
+            'status' => empty($issues)
+                ? 'success'
+                : 'partial',
+
+            'total_issues' => count($issues),
+
+            'issues' => array_values($issues),
+        );
+    }
+
+
+
+
+    /**
      * Extract and normalize product attributes.
      *
      * Supports global and custom WooCommerce attributes.
      *
      * @param WC_Product $product WooCommerce product object.
+     * @param array $extraction_issues Recoverable extraction issues.
      * @return array|WP_Error
      */
-    private function extract_attributes($product)
-    {
+    private function extract_attributes(
+        $product,
+        array &$extraction_issues
+    ) {
 
         // 1. Initialize normalized attributes array.
         $normalized_attributes = array();
@@ -215,16 +386,31 @@ class ASR_Product_Data
                         return $term;
                     }
 
+
                     if (! $term instanceof WP_Term) {
 
-                        return new WP_Error(
+                        $this->add_extraction_issue(
+                            $extraction_issues,
                             'asr_attribute_term_not_found',
+                            'attributes',
                             __(
-                                'Unable to retrieve a product attribute term.',
+                                'Unable to resolve a product attribute term.',
                                 'ai-shopping-ready'
+                            ),
+                            __(
+                                'Review the assigned product attribute values.',
+                                'ai-shopping-ready'
+                            ),
+                            array(
+                                'product_id'     => $product->get_id(),
+                                'attribute_name' => $attribute_name,
+                                'term_id'        => (int) $term_id,
                             )
                         );
+
+                        continue;
                     }
+
 
                     $attribute_values[] = $term->name;
                 }
@@ -282,123 +468,295 @@ class ASR_Product_Data
     }
 
 
+
     /**
      * Extract and normalize product variations.
      *
-     * @param WC_Product $product WooCommerce product object.
+     * @param WC_Product $product           WooCommerce product object.
+     * @param array      $extraction_issues Recoverable extraction issues.
+     * @param array      $variation_ids     Assigned child variation IDs.
+     * @param array      $image_cache       Shared image metadata cache.
+     *
      * @return array|WP_Error
      */
-    private function extract_variations($product)
-    {
+    private function extract_variations(
+        $product,
+        array &$extraction_issues,
+        array $variation_ids,
+        array &$image_cache
+    ) {
 
-        // 1. Initialize variations empty array. each and every extracted variation will be appended into this array.
+        // Initialize normalized variations.
         $normalized_variations = array();
 
-        // 2. Only variable parent products have variations. This will verifies if recieved product is variable parent product or not.
+        // Only variable parent products have child variations.
         if (! $product instanceof WC_Product_Variable) {
             return $normalized_variations;
         }
 
-        // 3. Retrieve child variation IDs.
-        $variation_ids = $product->get_children();
+        // Retrieve the parent product ID once.
+        $parent_id = $product->get_id();
 
-        // 4. Process each variation.
+        // Process each assigned variation.
         foreach ($variation_ids as $variation_id) {
 
             // Retrieve the variation object.
             $variation = wc_get_product($variation_id);
 
-            // Validate variation object and parent relationship.
-            if (
-                ! $variation instanceof WC_Product_Variation ||
-                (int) $variation->get_parent_id() !==
-                (int) $product->get_id()
-            ) {
-                return new WP_Error(
+            // Validate the retrieved variation object.
+            if (! $variation instanceof WC_Product_Variation) {
+
+                $this->add_extraction_issue(
+                    $extraction_issues,
                     'asr_invalid_product_variation',
+                    'variations',
                     __(
                         'Unable to retrieve a valid product variation.',
                         'ai-shopping-ready'
+                    ),
+                    __(
+                        'Review the assigned product variations.',
+                        'ai-shopping-ready'
+                    ),
+                    array(
+                        'product_id'   => $parent_id,
+                        'variation_id' => (int) $variation_id,
                     )
                 );
+
+                continue;
             }
 
-            // 5. Extract selected variation attributes.
+            // Retrieve variation identity information.
+            $child_id = $variation->get_id();
+
+            $actual_parent_id = $variation->get_parent_id();
+
+            // Validate the variation parent relationship.
+            if ((int) $actual_parent_id !== (int) $parent_id) {
+
+                $this->add_extraction_issue(
+                    $extraction_issues,
+                    'asr_variation_parent_mismatch',
+                    'variations',
+                    __(
+                        'The variation does not belong to the expected parent product.',
+                        'ai-shopping-ready'
+                    ),
+                    __(
+                        'Review the product variation relationship.',
+                        'ai-shopping-ready'
+                    ),
+                    array(
+                        'product_id'         => $parent_id,
+                        'variation_id'       => $child_id,
+                        'expected_parent_id' => $parent_id,
+                        'actual_parent_id'   => $actual_parent_id,
+                    )
+                );
+
+                continue;
+            }
+
+            // Extract selected variation attributes.
             $attributes = $this->extract_variation_attributes(
                 $variation,
-                $product
+                $product,
+                $extraction_issues
             );
 
             if (is_wp_error($attributes)) {
                 return $attributes;
             }
 
-            // 6. Build normalized variation information.
+            // Extract standardized variation identifiers.
+            $identifiers = $this->extract_identifiers(
+                $variation
+            );
+
+            // Retrieve raw image IDs once per context.
+            $raw_image_id = $variation->get_image_id();
+
+            $raw_own_image_id = $variation->get_image_id(
+                'edit'
+            );
+
+            // Normalize image IDs.
+            $image_id = $this->normalize_image_id(
+                $raw_image_id
+            );
+
+            $own_image_id = $this->normalize_image_id(
+                $raw_own_image_id
+            );
+
+            // Check malformed image assignments.
+            $image_assignments = array(
+                'effective' => array(
+                    'raw_id' => $raw_image_id,
+                    'id'     => $image_id,
+                ),
+                'own' => array(
+                    'raw_id' => $raw_own_image_id,
+                    'id'     => $own_image_id,
+                ),
+            );
+
+            foreach ($image_assignments as $image_role => $assignment) {
+
+                $raw_id = $assignment['raw_id'];
+
+                if (
+                    0 === $assignment['id'] &&
+                    ! in_array(
+                        $raw_id,
+                        array('', 0, '0', null),
+                        true
+                    )
+                ) {
+
+                    $this->add_extraction_issue(
+                        $extraction_issues,
+                        'asr_invalid_image_id',
+                        'variations',
+                        __(
+                            'A variation image ID is invalid.',
+                            'ai-shopping-ready'
+                        ),
+                        __(
+                            'Review the assigned variation image.',
+                            'ai-shopping-ready'
+                        ),
+                        array(
+                            'product_id'   => $parent_id,
+                            'variation_id' => $child_id,
+                            'image_role'   => $image_role,
+                            'raw_id'       => is_scalar($raw_id)
+                                ? $raw_id
+                                : null,
+                            'raw_id_type'  => gettype($raw_id),
+                        )
+                    );
+                }
+            }
+
+            // Initialize effective image metadata.
+            $image_metadata = null;
+
+            // Retrieve effective image metadata.
+            if ($image_id > 0) {
+
+                $image_metadata =
+                    $this->get_cached_image_metadata(
+                        $image_id,
+                        $image_cache
+                    );
+
+                $this->report_invalid_image_reference(
+                    $extraction_issues,
+                    $image_metadata,
+                    'variations',
+                    array(
+                        'product_id'   => $parent_id,
+                        'variation_id' => $child_id,
+                        'image_role'   => 'effective',
+                    )
+                );
+            }
+
+            // Validate the own image separately when different.
+            if (
+                $own_image_id > 0 &&
+                $own_image_id !== $image_id
+            ) {
+
+                $own_image_metadata =
+                    $this->get_cached_image_metadata(
+                        $own_image_id,
+                        $image_cache
+                    );
+
+                $this->report_invalid_image_reference(
+                    $extraction_issues,
+                    $own_image_metadata,
+                    'variations',
+                    array(
+                        'product_id'   => $parent_id,
+                        'variation_id' => $child_id,
+                        'image_role'   => 'own',
+                    )
+                );
+            }
+
+            // Build standardized variation information.
             $normalized_variations[] = array(
 
-                'id' => (int) $variation->get_id(),
+                'id' => (int) $child_id,
 
-                'parent_id' =>
-                (int) $variation->get_parent_id(),
+                'parent_id' => (int) $actual_parent_id,
 
-                'sku' => $variation->get_sku('edit'),
+                'sku' => $identifiers['sku'],
 
-                'identifiers' => $this->extract_identifiers($variation),
+                'identifiers' => $identifiers,
 
                 'status' => $variation->get_status(),
 
                 'description' => $variation->get_description(),
 
-                'regular_price' =>
-                $variation->get_regular_price(),
+                'regular_price' => $this->normalize_numeric_string(
+                    $variation->get_regular_price()
+                ),
 
-                'sale_price' => $variation->get_sale_price(),
+                'sale_price' => $this->normalize_numeric_string(
+                    $variation->get_sale_price()
+                ),
 
-                'price' => $variation->get_price(),
+                'price' => $this->normalize_numeric_string(
+                    $variation->get_price()
+                ),
 
                 'on_sale' => $variation->is_on_sale(),
 
-                'stock_status' =>
-                $variation->get_stock_status(),
+                'stock_status' => $variation->get_stock_status(),
 
-                'stock_quantity' =>
-                $variation->get_stock_quantity(),
+                'stock_quantity' => $variation->get_stock_quantity(),
 
-                'manage_stock' =>
-                $variation->get_manage_stock(),
+                'manage_stock' => $variation->get_manage_stock(),
 
                 'is_virtual' => $variation->is_virtual(),
 
-                'is_downloadable' =>
-                $variation->is_downloadable(),
+                'is_downloadable' => $variation->is_downloadable(),
 
-                'weight' => $variation->get_weight(),
+                'weight' => $this->normalize_numeric_string(
+                    $variation->get_weight()
+                ),
 
-                'length' => $variation->get_length(),
+                'length' => $this->normalize_numeric_string(
+                    $variation->get_length()
+                ),
 
-                'width' => $variation->get_width(),
+                'width' => $this->normalize_numeric_string(
+                    $variation->get_width()
+                ),
 
-                'height' => $variation->get_height(),
+                'height' => $this->normalize_numeric_string(
+                    $variation->get_height()
+                ),
 
-                'image_id' =>
-                (int) $variation->get_image_id(),
+                'image_id' => $image_id,
 
-                'own_image_id' =>
-                (int) $variation->get_image_id('edit'),
+                'own_image_id' => $own_image_id,
 
-                'image_metadata' =>
-                $variation->get_image_id() > 0
-                    ? $this->extract_image_metadata(
-                        $variation->get_image_id()
-                    )
-                    : null,
+                'has_valid_image' =>
+                null !== $image_metadata &&
+                    true === $image_metadata['is_valid'],
+
+                'image_metadata' => $image_metadata,
 
                 'attributes' => $attributes,
-
             );
         }
 
-        // 7. Return normalized variations.
         return $normalized_variations;
     }
 
@@ -407,35 +765,36 @@ class ASR_Product_Data
      * Extract selected attributes from a product variation.
      *
      * @param WC_Product_Variation $variation Variation object.
-     * @param WC_Product_Variable  $parent    Parent product.
-     * @return array|WP_Error
+     * @param WC_Product_Variable  $parent Parent product.
+     * @param array $extraction_issues Recoverable extraction issues.
+     *
+     * @return array
      */
     private function extract_variation_attributes(
         $variation,
-        $parent
+        $parent,
+        array &$extraction_issues
     ) {
 
-        // 1. Initialize normalized attributes.
+        // Initialize normalized attributes.
         $normalized_attributes = array();
 
-        // 2. Retrieve selected variation attributes.
+        // Retrieve selected variation attributes.
         $attributes = $variation->get_attributes();
 
-        // 3. Process each selected attribute.
         foreach ($attributes as $name => $value) {
 
             $raw_value = (string) $value;
 
-            // An empty value represents an "Any" attribute.
+            // Empty values represent wildcard attributes.
             $is_any = '' === $raw_value;
 
             $display_value = $raw_value;
 
-            // 4. Resolve global attribute term slugs.
-            if (
-                ! $is_any &&
-                taxonomy_exists($name)
-            ) {
+            $is_resolved = true;
+
+            // Resolve selected global taxonomy terms.
+            if (! $is_any && taxonomy_exists($name)) {
 
                 $term = get_term_by(
                     'slug',
@@ -445,19 +804,36 @@ class ASR_Product_Data
 
                 if (! $term instanceof WP_Term) {
 
-                    return new WP_Error(
+                    $is_resolved = false;
+
+                    $display_value = null;
+
+                    $this->add_extraction_issue(
+                        $extraction_issues,
                         'asr_variation_attribute_term_not_found',
+                        'variations',
                         __(
                             'Unable to resolve a variation attribute.',
                             'ai-shopping-ready'
+                        ),
+                        __(
+                            'Review the selected variation attribute value.',
+                            'ai-shopping-ready'
+                        ),
+                        array(
+                            'product_id'     => $parent->get_id(),
+                            'variation_id'   => $variation->get_id(),
+                            'attribute_name' => $name,
+                            'raw_value'      => $raw_value,
                         )
                     );
-                }
+                } else {
 
-                $display_value = $term->name;
+                    $display_value = $term->name;
+                }
             }
 
-            // 5. Build standardized attribute information.
+            // Build standardized attribute information.
             $normalized_attributes[] = array(
 
                 'name' => $name,
@@ -473,12 +849,13 @@ class ASR_Product_Data
 
                 'is_any' => $is_any,
 
+                'is_resolved' => $is_resolved,
             );
         }
 
-        // 6. Return selected attributes.
         return $normalized_attributes;
     }
+
 
 
     /**
@@ -534,6 +911,162 @@ class ASR_Product_Data
 
 
     /**
+     * Retrieve image metadata using the per-product cache.
+     *
+     * @param int   $image_id    Image attachment ID.
+     * @param array $image_cache Shared image metadata cache.
+     *
+     * @return array
+     */
+    private function get_cached_image_metadata(
+        int $image_id,
+        array &$image_cache
+    ): array {
+
+        // Return cached metadata when already available.
+        if (isset($image_cache[$image_id])) {
+
+            return $image_cache[$image_id];
+        }
+
+        // Extract and cache metadata for a new image.
+        $image_cache[$image_id] =
+            $this->extract_image_metadata($image_id);
+
+        // Return the extracted metadata.
+        return $image_cache[$image_id];
+    }
+
+
+    /**
+     * Record an invalid image reference.
+     *
+     * @param array  $extraction_issues Extraction issues.
+     * @param array  $metadata          Image metadata.
+     * @param string $field_name        Affected product field.
+     * @param array  $context           Image assignment context.
+     *
+     * @return void
+     */
+    private function report_invalid_image_reference(
+        array &$extraction_issues,
+        array $metadata,
+        string $field_name,
+        array $context
+    ): void {
+
+        // No issue is required for a valid image.
+        if (true === $metadata['is_valid']) {
+            return;
+        }
+
+        // Identify the reason for the invalid reference.
+        if (! $metadata['exists']) {
+
+            $reason = 'attachment_not_found';
+        } elseif (! $metadata['is_image']) {
+
+            $reason = 'not_an_image';
+        } else {
+
+            $reason = 'missing_attachment_url';
+        }
+
+        $context['image_id'] = $metadata['id'];
+
+        $context['reason'] = $reason;
+
+        // Record the recoverable extraction issue.
+        $this->add_extraction_issue(
+            $extraction_issues,
+            'asr_invalid_image_reference',
+            $field_name,
+            __(
+                'An assigned product image could not be resolved.',
+                'ai-shopping-ready'
+            ),
+            __(
+                'Review or replace the assigned image in the Media Library.',
+                'ai-shopping-ready'
+            ),
+            $context
+        );
+    }
+
+
+    /**
+     * Normalize a numeric product field as a string.
+     *
+     * Preserve empty values and avoid float conversion.
+     * Numeric validity is evaluated by the analysis module.
+     *
+     * @param mixed $value Product field value.
+     *
+     * @return string
+     */
+    private function normalize_numeric_string($value): string
+    {
+
+        if (is_string($value)) {
+            return $value;
+        }
+
+        if (
+            is_int($value) ||
+            is_float($value)
+        ) {
+            return (string) $value;
+        }
+
+        return '';
+    }
+
+
+
+    /**
+     * Normalize a valid positive attachment ID.
+     *
+     * @param mixed $image_id Raw attachment ID.
+     *
+     * @return int Valid attachment ID or zero.
+     */
+    private function normalize_image_id($image_id): int
+    {
+
+        // Accept positive integer IDs.
+        if (is_int($image_id)) {
+
+            return $image_id > 0 ? $image_id : 0;
+        }
+
+        // Reject unsupported types and invalid strings.
+        if (
+            ! is_string($image_id) ||
+            ! preg_match('/^[1-9][0-9]*$/D', $image_id)
+        ) {
+            return 0;
+        }
+
+        // Validate the integer range before conversion.
+        $validated_id = filter_var(
+            $image_id,
+            FILTER_VALIDATE_INT,
+            array(
+                'options' => array(
+                    'min_range' => 1,
+                ),
+            )
+        );
+
+        return false === $validated_id
+            ? 0
+            : $validated_id;
+    }
+
+
+
+
+    /**
      * Extract metadata for a WordPress image attachment.
      *
      * @param int $image_id Image attachment ID.
@@ -543,14 +1076,14 @@ class ASR_Product_Data
     {
 
         // 1. Normalize the attachment ID. This will converts image_id into a non-negative integer.
-        $image_id = absint($image_id);
-
+        $image_id = $this->normalize_image_id($image_id);
         // 2. Initialize standardized image metadata.
         $image_data = array(
 
             'id'              => $image_id,
             'exists'          => false,
             'is_image'        => false,
+            'is_valid' => false,
             'url'             => null,
             'title'           => '',
             'alt_text'        => '',
@@ -680,73 +1213,185 @@ class ASR_Product_Data
             }
         }
 
+        // Determine whether the image reference is valid.
+        $image_data['is_valid'] =
+            true === $image_data['exists'] &&
+            true === $image_data['is_image'] &&
+            is_string($image_data['url']) &&
+            '' !== trim($image_data['url']);
+
+        // Return standardized metadata.
+        return $image_data;
+
         // 12. Return standardized metadata.
         return $image_data;
     }
 
 
+
     /**
      * Extract featured and gallery image information.
      *
-     * @param WC_Product $product WooCommerce product object.
+     * @param WC_Product $product           Product object.
+     * @param array      $image_cache       Shared image cache.
+     * @param array      $extraction_issues Recoverable issues.
+     *
      * @return array
      */
-    private function extract_product_images($product)
-    {
+    private function extract_product_images(
+        $product,
+        array &$image_cache,
+        array &$extraction_issues
+    ) {
 
-        // 1. Retrieve featured image ID.
-        $featured_image_id = absint(
-            $product->get_image_id()
+        $product_id = $product->get_id();
+
+        // Retrieve and normalize the featured image ID.
+        $raw_featured_id = $product->get_image_id();
+
+        $featured_image_id = $this->normalize_image_id(
+            $raw_featured_id
         );
 
-        // 2. Retrieve gallery image IDs.
-        $gallery_image_ids = array_map(
-            'absint',
-            $product->get_gallery_image_ids()
-        );
+        // Retrieve raw gallery image IDs.
+        $raw_gallery_ids = $product->get_gallery_image_ids();
 
-        // 3. Remove invalid and duplicate gallery IDs.
-        $gallery_image_ids = array_values(
-            array_unique(
-                array_filter($gallery_image_ids)
+        $gallery_image_ids = array();
+
+        // Report malformed featured image IDs.
+        if (
+            0 === $featured_image_id &&
+            ! in_array(
+                $raw_featured_id,
+                array('', 0, '0', null),
+                true
             )
+        ) {
+
+            $this->add_extraction_issue(
+                $extraction_issues,
+                'asr_invalid_image_id',
+                'image_id',
+                __(
+                    'The featured image ID is invalid.',
+                    'ai-shopping-ready'
+                ),
+                __(
+                    'Review the assigned featured image.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'product_id' => $product_id,
+                    'image_role' => 'featured',
+
+                    'raw_id' => is_scalar($raw_featured_id)
+                        ? $raw_featured_id
+                        : null,
+
+                    'raw_id_type' => gettype($raw_featured_id),
+                )
+            );
+        }
+
+        // Normalize gallery image IDs.
+        foreach ($raw_gallery_ids as $raw_image_id) {
+
+            $image_id = $this->normalize_image_id(
+                $raw_image_id
+            );
+
+            if (0 === $image_id) {
+
+                $this->add_extraction_issue(
+                    $extraction_issues,
+                    'asr_invalid_image_id',
+                    'gallery_image_ids',
+                    __(
+                        'A gallery image ID is invalid.',
+                        'ai-shopping-ready'
+                    ),
+                    __(
+                        'Review the assigned gallery images.',
+                        'ai-shopping-ready'
+                    ),
+                    array(
+                        'product_id' => $product_id,
+                        'image_role' => 'gallery',
+                    )
+                );
+
+                continue;
+            }
+
+            $gallery_image_ids[] = $image_id;
+        }
+
+        // Remove duplicate gallery IDs.
+        $gallery_image_ids = array_values(
+            array_unique($gallery_image_ids)
         );
 
-        // 4. Initialize image containers.
+        // Initialize image containers.
         $featured_image = null;
-
         $gallery_images = array();
 
-        $image_cache = array();
+        $valid_gallery_count = 0;
+        $valid_image_ids = array();
 
-        // 5. Extract featured image metadata.
+        // Extract featured image metadata.
         if ($featured_image_id > 0) {
 
             $featured_image =
-                $this->extract_image_metadata(
-                    $featured_image_id
+                $this->get_cached_image_metadata(
+                    $featured_image_id,
+                    $image_cache
                 );
 
-            $image_cache[$featured_image_id] =
-                $featured_image;
+            $this->report_invalid_image_reference(
+                $extraction_issues,
+                $featured_image,
+                'image_id',
+                array(
+                    'product_id' => $product_id,
+                    'image_role' => 'featured',
+                )
+            );
+
+            if ($featured_image['is_valid']) {
+
+                $valid_image_ids[] = $featured_image_id;
+            }
         }
 
-        // 6. Extract gallery image metadata.
+        // Extract gallery image metadata.
         foreach ($gallery_image_ids as $image_id) {
 
-            if (! isset($image_cache[$image_id])) {
+            $metadata = $this->get_cached_image_metadata(
+                $image_id,
+                $image_cache
+            );
 
-                $image_cache[$image_id] =
-                    $this->extract_image_metadata(
-                        $image_id
-                    );
+            $gallery_images[] = $metadata;
+
+            $this->report_invalid_image_reference(
+                $extraction_issues,
+                $metadata,
+                'gallery_image_ids',
+                array(
+                    'product_id' => $product_id,
+                    'image_role' => 'gallery',
+                )
+            );
+
+            if ($metadata['is_valid']) {
+
+                $valid_gallery_count++;
+
+                $valid_image_ids[] = $image_id;
             }
-
-            $gallery_images[] =
-                $image_cache[$image_id];
         }
 
-        // 7. Count unique assigned image IDs.
+        // Calculate unique assigned image IDs.
         $unique_image_ids = $gallery_image_ids;
 
         if ($featured_image_id > 0) {
@@ -758,17 +1403,40 @@ class ASR_Product_Data
             $unique_image_ids
         );
 
-        // 8. Build standardized image information.
-        $images = array(
+        // Calculate unique valid image IDs.
+        $valid_image_ids = array_unique(
+            $valid_image_ids
+        );
+
+        $gallery_count = count($gallery_images);
+
+        // Build standardized image information.
+        return array(
+
+            'featured_image_id' => $featured_image_id,
+
+            'gallery_image_ids' => $gallery_image_ids,
 
             'has_featured_image' =>
             $featured_image_id > 0,
 
-            'gallery_count' =>
-            count($gallery_images),
+            'has_valid_featured_image' =>
+            null !== $featured_image &&
+                true === $featured_image['is_valid'],
+
+            'gallery_count' => $gallery_count,
+
+            'valid_gallery_count' =>
+            $valid_gallery_count,
+
+            'invalid_gallery_count' =>
+            $gallery_count - $valid_gallery_count,
 
             'unique_image_count' =>
             count($unique_image_ids),
+
+            'valid_unique_image_count' =>
+            count($valid_image_ids),
 
             'featured_image_in_gallery' =>
             $featured_image_id > 0 &&
@@ -781,12 +1449,9 @@ class ASR_Product_Data
             'featured_image' => $featured_image,
 
             'gallery_images' => $gallery_images,
-
         );
-
-        // 9. Return normalized image information.
-        return $images;
     }
+
 
 
     /**
