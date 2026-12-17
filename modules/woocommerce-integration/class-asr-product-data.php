@@ -120,7 +120,7 @@ class ASR_Product_Data
         $skipped_variation_count =
             $assigned_variation_count - $extracted_variation_count;
 
-        $taxonomy = $this->extract_taxonomy($product);
+        $taxonomy = $this->extract_taxonomy($product, $extraction_issues);
 
         if (is_wp_error($taxonomy)) {
             return $taxonomy;
@@ -129,7 +129,6 @@ class ASR_Product_Data
         // Retrieve product dates for reuse.
         $date_created  = $product->get_date_created();
         $date_modified = $product->get_date_modified();
-
 
 
         // Extract standardized product identifiers once.
@@ -193,8 +192,6 @@ class ASR_Product_Data
             'manage_stock' => $product->get_manage_stock(),
 
 
-
-
             'weight' => $this->normalize_numeric_string(
                 $product->get_weight()
             ),
@@ -226,9 +223,9 @@ class ASR_Product_Data
 
             'images' => $images,
 
-            'category_ids' => $product->get_category_ids(),
+            'category_ids' => $taxonomy['category_summary']['assigned_ids'],
 
-            'tag_ids' => $product->get_tag_ids(),
+            'tag_ids' => $taxonomy['tag_summary']['assigned_ids'],
 
             'taxonomy' => $taxonomy,
 
@@ -334,8 +331,6 @@ class ASR_Product_Data
             'issues' => array_values($issues),
         );
     }
-
-
 
 
     /**
@@ -466,7 +461,6 @@ class ASR_Product_Data
         // 10. Return normalized product attributes.
         return $normalized_attributes;
     }
-
 
 
     /**
@@ -857,7 +851,6 @@ class ASR_Product_Data
     }
 
 
-
     /**
      * Extract standardized product identifiers.
      *
@@ -1022,7 +1015,6 @@ class ASR_Product_Data
     }
 
 
-
     /**
      * Normalize a valid positive attachment ID.
      *
@@ -1062,8 +1054,6 @@ class ASR_Product_Data
             ? 0
             : $validated_id;
     }
-
-
 
 
     /**
@@ -1222,11 +1212,7 @@ class ASR_Product_Data
 
         // Return standardized metadata.
         return $image_data;
-
-        // 12. Return standardized metadata.
-        return $image_data;
     }
-
 
 
     /**
@@ -1453,20 +1439,190 @@ class ASR_Product_Data
     }
 
 
+    /**
+     * Validate the internal taxonomy response before consuming it.
+     *
+     * @param mixed  $result Detailed taxonomy response.
+     * @param string $taxonomy Expected taxonomy name.
+     * @param int    $product_id Current product ID.
+     * @return true|WP_Error
+     */
+    private function validate_taxonomy_result($result, string $taxonomy, int $product_id)
+    {
+        $fail = static function ($reason) use ($taxonomy) {
+            return new WP_Error(
+                'asr_invalid_taxonomy_data',
+                __('Unable to retrieve valid product taxonomy data.', 'ai-shopping-ready'),
+                array('taxonomy' => $taxonomy, 'reason' => $reason)
+            );
+        };
+        $is_list = static function ($value) {
+            return is_array($value) && array_keys($value) === array_keys(array_values($value));
+        };
+        $valid_ids = static function ($ids) use ($is_list) {
+            if (! $is_list($ids)) {
+                return false;
+            }
+            $seen = array();
+            foreach ($ids as $id) {
+                if (! is_int($id) || $id <= 0 || isset($seen[$id])) {
+                    return false;
+                }
+                $seen[$id] = true;
+            }
+            return true;
+        };
+        if (
+            ! is_array($result) || ! isset($result['terms'], $result['summary'], $result['issues']) ||
+            ! $is_list($result['terms']) || ! is_array($result['summary']) || ! $is_list($result['issues'])
+        ) {
+            return $fail('invalid_response_structure');
+        }
+        $s = $result['summary'];
+        foreach (array('assigned_count', 'valid_unique_count', 'resolved_count', 'unresolved_count', 'invalid_id_count', 'duplicate_count') as $key) {
+            if (! isset($s[$key]) || ! is_int($s[$key]) || $s[$key] < 0) {
+                return $fail('invalid_summary_count');
+            }
+        }
+        foreach (array('assigned_ids', 'resolved_ids', 'unresolved_ids') as $key) {
+            if (! isset($s[$key]) || ! $valid_ids($s[$key])) {
+                return $fail('invalid_summary_ids');
+            }
+        }
+        if (
+            $s['assigned_count'] !== $s['valid_unique_count'] + $s['invalid_id_count'] + $s['duplicate_count'] ||
+            $s['valid_unique_count'] !== $s['resolved_count'] + $s['unresolved_count'] ||
+            $s['valid_unique_count'] !== count($s['assigned_ids']) ||
+            $s['resolved_count'] !== count($s['resolved_ids']) ||
+            $s['unresolved_count'] !== count($s['unresolved_ids']) ||
+            $s['resolved_count'] !== count($result['terms'])
+        ) {
+            return $fail('inconsistent_counts');
+        }
+        $partition = array_merge($s['resolved_ids'], $s['unresolved_ids']);
+        if (! $valid_ids($partition) || array_diff($partition, $s['assigned_ids']) || array_diff($s['assigned_ids'], $partition)) {
+            return $fail('inconsistent_id_partition');
+        }
+        $complete = 0 === $s['invalid_id_count'] && 0 === $s['duplicate_count'] && 0 === $s['unresolved_count'];
+        if (! isset($s['is_complete']) || $complete !== $s['is_complete']) {
+            return $fail('inconsistent_completeness');
+        }
+        $record_ids = array();
+        foreach ($result['terms'] as $term) {
+            if (! is_array($term) || ! isset($term['id'], $term['parent_id']) || ! is_int($term['id']) || $term['id'] <= 0 || ! is_int($term['parent_id'])) {
+                return $fail('invalid_term_record');
+            }
+            foreach (array('name', 'slug', 'description', 'url') as $key) {
+                if (! isset($term[$key]) || ! is_string($term[$key])) {
+                    return $fail('invalid_term_field');
+                }
+            }
+            $record_ids[] = $term['id'];
+            if ('product_cat' === $taxonomy) {
+                if (
+                    ! isset($term['ancestor_ids'], $term['ancestor_names'], $term['hierarchy_depth'], $term['category_path'], $term['is_hierarchy_complete'], $term['is_default_category']) ||
+                    ! array_key_exists('hierarchy_error', $term) || ! $valid_ids($term['ancestor_ids']) || ! $is_list($term['ancestor_names']) ||
+                    ! is_int($term['hierarchy_depth']) || $term['hierarchy_depth'] !== count($term['ancestor_ids']) ||
+                    $term['hierarchy_depth'] !== count($term['ancestor_names']) || ! is_string($term['category_path']) ||
+                    ! is_bool($term['is_hierarchy_complete']) || ! is_bool($term['is_default_category']) || in_array($term['id'], $term['ancestor_ids'], true)
+                ) {
+                    return $fail('invalid_hierarchy_structure');
+                }
+                $depth = $term['hierarchy_depth'];
+                $parent_id = $term['parent_id'];
+                if (
+                    $parent_id < -1 ||
+                    ($term['is_hierarchy_complete'] && $parent_id < 0) ||
+                    (0 === $parent_id && (0 !== $depth || ! $term['is_hierarchy_complete'])) ||
+                    ($depth > 0 && $parent_id !== $term['ancestor_ids'][$depth - 1]) ||
+                    ($term['is_hierarchy_complete'] && $parent_id > 0 && 0 === $depth) ||
+                    (-1 === $parent_id && (0 !== $depth || 'invalid_parent_id' !== $term['hierarchy_error']))
+                ) {
+                    return $fail('inconsistent_parent_relationship');
+                }
+                foreach ($term['ancestor_names'] as $name) {
+                    if (! is_string($name)) {
+                        return $fail('invalid_ancestor_name');
+                    }
+                }
+                if (
+                    $term['category_path'] !== implode(' > ', array_merge($term['ancestor_names'], array($term['name']))) ||
+                    ($term['is_hierarchy_complete'] ? null !== $term['hierarchy_error'] : (! is_string($term['hierarchy_error']) || '' === $term['hierarchy_error']))
+                ) {
+                    return $fail('inconsistent_hierarchy');
+                }
+            }
+        }
+        if ($record_ids !== $s['resolved_ids']) {
+            return $fail('inconsistent_term_records');
+        }
+        $field = 'product_cat' === $taxonomy ? 'category_ids' : 'tag_ids';
+        $term_warnings = array();
+        foreach ($result['issues'] as $issue) {
+            if (! is_array($issue)) {
+                return $fail('invalid_issue');
+            }
+            foreach (array('issue_code', 'field_name', 'severity', 'message', 'recommendation') as $key) {
+                if (! isset($issue[$key]) || ! is_string($issue[$key]) || '' === trim($issue[$key])) {
+                    return $fail('invalid_issue_field');
+                }
+            }
+            if (
+                $field !== $issue['field_name'] || 'warning' !== $issue['severity'] || ! isset($issue['context']) || ! is_array($issue['context']) ||
+                ! isset($issue['context']['product_id'], $issue['context']['taxonomy']) || $product_id !== $issue['context']['product_id'] || $taxonomy !== $issue['context']['taxonomy']
+            ) {
+                return $fail('invalid_issue_context');
+            }
+            $code = $issue['issue_code'];
+            if (in_array($code, array('asr_category_hierarchy_incomplete', 'asr_taxonomy_url_failed'), true)) {
+                $context = $issue['context'];
+                if (! isset($context['term_id']) || ! is_int($context['term_id']) || ! in_array($context['term_id'], $s['resolved_ids'], true)) {
+                    return $fail('invalid_term_warning_reference');
+                }
+                $term_warnings[$context['term_id']][$code][] = $context;
+            }
+        }
+        foreach ($result['terms'] as $term) {
+            $warnings = $term_warnings[$term['id']] ?? array();
+            $incomplete = 'product_cat' === $taxonomy && ! $term['is_hierarchy_complete'];
+            $missing_url = '' === trim($term['url']);
+            $hierarchy_warnings = $warnings['asr_category_hierarchy_incomplete'] ?? array();
+            $url_warnings = $warnings['asr_taxonomy_url_failed'] ?? array();
+            if ($incomplete) {
+                if (! $missing_url || count($hierarchy_warnings) !== 1 ||
+                    ($hierarchy_warnings[0]['reason'] ?? null) !== $term['hierarchy_error']) {
+                    return $fail('inconsistent_hierarchy_warning');
+                }
+            } elseif (! empty($hierarchy_warnings)) {
+                return $fail('unexpected_hierarchy_warning');
+            }
+            if (count($url_warnings) !== ($missing_url && ! $incomplete ? 1 : 0)) {
+                return $fail('inconsistent_url_warning');
+            }
+            if ('product_tag' === $taxonomy && 0 !== $term['parent_id']) {
+                return $fail('invalid_tag_parent');
+            }
+        }
+        if (! $complete && empty($result['issues'])) {
+            return $fail('missing_integrity_warning');
+        }
+        return true;
+    }
 
     /**
      * Extract standardized product taxonomy information.
      *
      * @param WC_Product $product WooCommerce product object.
+     * @param array      $extraction_issues Recoverable issues, updated by reference.
      * @return array|WP_Error
      */
-    private function extract_taxonomy($product)
+    private function extract_taxonomy($product, array &$extraction_issues)
     {
 
         // 1. Retrieve product categories.
         $categories =
             $this->product_taxonomy
-            ->get_product_categories($product);
+            ->get_product_categories_detailed($product);
 
         // 2. Handle category extraction errors.
         if (is_wp_error($categories)) {
@@ -1476,32 +1632,34 @@ class ASR_Product_Data
         // 3. Retrieve product tags.
         $tags =
             $this->product_taxonomy
-            ->get_product_tags($product);
+            ->get_product_tags_detailed($product);
 
         // 4. Handle tag extraction errors.
         if (is_wp_error($tags)) {
             return $tags;
         }
 
-        // 5. Validate the returned data structure.
-        if (
-            ! is_array($categories) ||
-            ! is_array($tags)
-        ) {
-
-            return new WP_Error(
-                'asr_invalid_taxonomy_data',
-                __(
-                    'Unable to retrieve valid product taxonomy data.',
-                    'ai-shopping-ready'
-                )
-            );
+        // Validate both detailed results before merging any warnings.
+        foreach (array('product_cat' => $categories, 'product_tag' => $tags) as $type => $result) {
+            $validation = $this->validate_taxonomy_result($result, $type, $product->get_id());
+            if (is_wp_error($validation)) {
+                return $validation;
+            }
         }
 
-        // 6. Normalize array indexes.
-        $categories = array_values($categories);
+        // Merge recoverable taxonomy warnings into the product summary.
+        $extraction_issues = array_merge(
+            $extraction_issues,
+            $categories['issues'],
+            $tags['issues']
+        );
 
-        $tags = array_values($tags);
+        // 6. Normalize array indexes.
+        $category_summary = $categories['summary'];
+        $categories = array_values($categories['terms']);
+
+        $tag_summary = $tags['summary'];
+        $tags = array_values($tags['terms']);
 
         // 7. Build standardized taxonomy information.
         $taxonomy = array(
@@ -1517,6 +1675,10 @@ class ASR_Product_Data
             'has_categories' => ! empty($categories),
 
             'has_tags' => ! empty($tags),
+
+            'category_summary' => $category_summary,
+
+            'tag_summary' => $tag_summary,
 
         );
 
