@@ -56,50 +56,59 @@ class ASR_Database
 
             // 1. Product analysis history and product snapshots.
             "CREATE TABLE {$tables['product_analysis']} (
-                analysis_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-                product_id bigint(20) unsigned NOT NULL,
-                analysis_version varchar(30) NOT NULL,
-                status varchar(20) NOT NULL,
-                overall_score decimal(5,2) DEFAULT NULL,
-                product_data_snapshot longtext DEFAULT NULL,
-                analysis_started_at datetime DEFAULT NULL,
-                analysis_completed_at datetime DEFAULT NULL,
-                created_at datetime NOT NULL,
-                PRIMARY KEY  (analysis_id),
-                KEY product_id (product_id),
-                KEY status (status),
-                KEY created_at (created_at)
-            ) $charset_collate;",
+            analysis_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            product_id bigint(20) unsigned NOT NULL,
+            analysis_version varchar(30) NOT NULL,
+            analysis_type varchar(20) NOT NULL DEFAULT 'rule_based',
+            status varchar(20) NOT NULL,
+            overall_score decimal(5,2) DEFAULT NULL,
+            ai_provider varchar(50) DEFAULT NULL,
+            ai_model varchar(100) DEFAULT NULL,
+            ai_status varchar(20) NOT NULL DEFAULT 'not_requested',
+            prompt_version varchar(30) DEFAULT NULL,
+            analysis_metadata longtext DEFAULT NULL,
+            product_data_snapshot longtext DEFAULT NULL,
+            analysis_started_at datetime DEFAULT NULL,
+            analysis_completed_at datetime DEFAULT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (analysis_id),
+            KEY product_id (product_id),
+            KEY status (status),
+            KEY created_at (created_at)
+            ) ENGINE=InnoDB $charset_collate;",
 
             // 2. Category-wise product analysis scores.
             "CREATE TABLE {$tables['product_scores']} (
-                score_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-                analysis_id bigint(20) unsigned NOT NULL,
-                category varchar(50) NOT NULL,
-                score decimal(5,2) NOT NULL,
-                max_score decimal(5,2) NOT NULL,
-                weight_percentage decimal(5,2) NOT NULL,
-                created_at datetime NOT NULL,
-                PRIMARY KEY  (score_id),
-                UNIQUE KEY analysis_category (analysis_id,category),
-                KEY analysis_id (analysis_id)
-            ) $charset_collate;",
+            score_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            analysis_id bigint(20) unsigned NOT NULL,
+            category varchar(50) NOT NULL,
+            score decimal(5,2) NOT NULL,
+            max_score decimal(5,2) NOT NULL,
+            weight_percentage decimal(5,2) NOT NULL,
+            score_source varchar(20) NOT NULL DEFAULT 'rule_based',
+            reason text DEFAULT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (score_id),
+            UNIQUE KEY analysis_category (analysis_id,category),
+            KEY analysis_id (analysis_id)
+            ) ENGINE=InnoDB $charset_collate;",
 
             // 3. Product analysis issues.
             "CREATE TABLE {$tables['analysis_issues']} (
-                issue_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-                analysis_id bigint(20) unsigned NOT NULL,
-                issue_code varchar(100) NOT NULL,
-                field_name varchar(100) NOT NULL,
-                severity varchar(20) NOT NULL,
-                message text NOT NULL,
-                recommendation text DEFAULT NULL,
-                created_at datetime NOT NULL,
-                PRIMARY KEY  (issue_id),
-                KEY analysis_id (analysis_id),
-                KEY severity (severity),
-                KEY field_name (field_name)
-            ) $charset_collate;",
+            issue_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            analysis_id bigint(20) unsigned NOT NULL,
+            issue_code varchar(100) NOT NULL,
+            field_name varchar(100) NOT NULL,
+            severity varchar(20) NOT NULL,
+            issue_source varchar(20) NOT NULL DEFAULT 'rule_based',
+            message text NOT NULL,
+            recommendation text DEFAULT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (issue_id),
+            KEY analysis_id (analysis_id),
+            KEY severity (severity),
+            KEY field_name (field_name)
+            ) ENGINE=InnoDB $charset_collate;",
 
             // 4. Product optimization history.
             "CREATE TABLE {$tables['optimization_logs']} (
@@ -193,19 +202,25 @@ class ASR_Database
         );
 
 
-        // Create or update tables using WordPress dbDelta().
+        $database_error_detected = false;
+
         foreach ($sql_queries as $index => $sql) {
 
-            $result = dbDelta($sql);
+            dbDelta($sql);
 
-            // Capture database errors for debugging.
-            if (! empty($wpdb->last_error)) {
+            if ('' !== $wpdb->last_error) {
+
+                $database_error_detected = true;
 
                 error_log(
-                    '[ASR Database] Table query failed: ' .
-                        $wpdb->last_error
+                    '[ASR Database] Table creation or update failed. ' .
+                        'Schema index: ' . $index
                 );
             }
+        }
+
+        if ($database_error_detected) {
+            return false;
         }
 
         // Verify that all expected tables exist.
@@ -226,7 +241,6 @@ class ASR_Database
             }
         }
 
-        // Log missing tables.
         if (! empty($missing_tables)) {
 
             error_log(
@@ -237,6 +251,191 @@ class ASR_Database
             return false;
         }
 
+        // Verify required product analysis schema.
+        $schema_verified = self::verify_analysis_schema();
+
+        if (is_wp_error($schema_verified)) {
+
+            error_log(
+                '[ASR Database] Schema verification failed: ' .
+                    $schema_verified->get_error_code()
+            );
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Get required columns for product analysis tables.
+     *
+     * @return array
+     */
+    private static function get_required_analysis_columns()
+    {
+        return array(
+
+            'product_analysis' => array(
+                'analysis_id',
+                'product_id',
+                'analysis_version',
+                'analysis_type',
+                'status',
+                'overall_score',
+                'ai_provider',
+                'ai_model',
+                'ai_status',
+                'prompt_version',
+                'analysis_metadata',
+                'product_data_snapshot',
+                'analysis_started_at',
+                'analysis_completed_at',
+                'created_at',
+            ),
+
+            'product_scores' => array(
+                'score_id',
+                'analysis_id',
+                'category',
+                'score',
+                'max_score',
+                'weight_percentage',
+                'score_source',
+                'reason',
+                'created_at',
+            ),
+
+            'analysis_issues' => array(
+                'issue_id',
+                'analysis_id',
+                'issue_code',
+                'field_name',
+                'severity',
+                'issue_source',
+                'message',
+                'recommendation',
+                'created_at',
+            ),
+
+        );
+    }
+
+    /**
+     * Verify required product analysis database schema.
+     *
+     * @return true|WP_Error
+     */
+    public static function verify_analysis_schema()
+    {
+        global $wpdb;
+
+        $tables = self::get_table_names();
+
+        $required_columns =
+            self::get_required_analysis_columns();
+
+        foreach ($required_columns as $table_key => $columns) {
+
+            // 1. Resolve the expected database table.
+            $table_name = $tables[$table_key];
+
+            // 2. Validate the SQL table identifier.
+            if (
+                ! is_string($table_name) ||
+                ! preg_match('/^[a-zA-Z0-9_]+$/D', $table_name)
+            ) {
+                return new WP_Error(
+                    'asr_invalid_table_name',
+                    __('Invalid ASR database table name.', 'ai-shopping-ready')
+                );
+            }
+
+            // 3. Retrieve existing table columns.
+            $existing_columns = $wpdb->get_col(
+                "SHOW COLUMNS FROM `{$table_name}`",
+                0
+            );
+
+            // 4. Handle database query failure.
+            if (
+                '' !== $wpdb->last_error ||
+                ! is_array($existing_columns) ||
+                empty($existing_columns)
+            ) {
+                return new WP_Error(
+                    'asr_schema_query_failed',
+                    __('Unable to verify the analysis database schema.', 'ai-shopping-ready'),
+                    array(
+                        'table' => $table_key,
+                    )
+                );
+            }
+
+            // 5. Identify missing required columns.
+            $missing_columns = array_values(
+                array_diff(
+                    $columns,
+                    $existing_columns
+                )
+            );
+
+            // 6. Reject incomplete table schema.
+            if (! empty($missing_columns)) {
+
+                return new WP_Error(
+                    'asr_missing_database_columns',
+                    __('Required analysis database columns are missing.', 'ai-shopping-ready'),
+                    array(
+                        'table'           => $table_key,
+                        'missing_columns' => $missing_columns,
+                    )
+                );
+            }
+
+            // 7. Retrieve the table storage engine.
+            $table_status = $wpdb->get_row(
+                $wpdb->prepare(
+                    'SHOW TABLE STATUS LIKE %s',
+                    $wpdb->esc_like($table_name)
+                ),
+                ARRAY_A
+            );
+
+            // 8. Verify storage engine information.
+            if (
+                '' !== $wpdb->last_error ||
+                ! is_array($table_status) ||
+                empty($table_status['Engine'])
+            ) {
+                return new WP_Error(
+                    'asr_table_engine_query_failed',
+                    __('Unable to verify the analysis table storage engine.', 'ai-shopping-ready'),
+                    array(
+                        'table' => $table_key,
+                    )
+                );
+            }
+
+            // 9. Require transactional storage.
+            if (
+                0 !== strcasecmp(
+                    $table_status['Engine'],
+                    'InnoDB'
+                )
+            ) {
+                return new WP_Error(
+                    'asr_invalid_table_engine',
+                    __('Analysis tables must use the InnoDB storage engine.', 'ai-shopping-ready'),
+                    array(
+                        'table'  => $table_key,
+                        'engine' => $table_status['Engine'],
+                    )
+                );
+            }
+        }
+
+        // 10. All required analysis tables passed verification.
         return true;
     }
 }
