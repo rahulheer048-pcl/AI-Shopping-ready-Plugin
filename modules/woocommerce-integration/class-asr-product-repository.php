@@ -47,6 +47,24 @@ class ASR_Product_Repository
     }
 
     /**
+     * Normalize a non-negative integer without coercing
+     * malformed values.
+     *
+     * @param mixed $value Value to validate.
+     * @return int|null Non-negative integer or null.
+     */
+    private function normalize_non_negative_integer($value): ?int
+    {
+        // Zero is valid for pagination metadata.
+        if (0 === $value || '0' === $value) {
+            return 0;
+        }
+
+        // Reuse existing strict positive integer validation.
+        return $this->normalize_positive_integer($value);
+    }
+
+    /**
      * Build a standardized invalid query argument error.
      *
      * @param string $argument Invalid argument name.
@@ -233,6 +251,16 @@ class ASR_Product_Repository
 
         $query_args['page'] = $page;
 
+        // Prevent integer overflow when calculating query offsets.
+        $maximum_safe_page = intdiv(
+            PHP_INT_MAX,
+            $query_args['limit']
+        );
+
+        if ($query_args['page'] > $maximum_safe_page) {
+            return $this->invalid_query_argument('page');
+        }
+
         // Validate sorting direction.
         if (! is_string($query_args['order'])) {
             return $this->invalid_query_argument('order');
@@ -322,24 +350,24 @@ class ASR_Product_Repository
         }
 
         // Validate and normalize the stock status filter.
-if (array_key_exists('stock_status', $query_args)) {
+        if (array_key_exists('stock_status', $query_args)) {
 
-    $stock_status = $this->normalize_stock_status_filter(
-        $query_args['stock_status']
-    );
+            $stock_status = $this->normalize_stock_status_filter(
+                $query_args['stock_status']
+            );
 
-    // Stop processing if stock status validation fails.
-    if (is_wp_error($stock_status)) {
-        return $stock_status;
-    }
+            // Stop processing if stock status validation fails.
+            if (is_wp_error($stock_status)) {
+                return $stock_status;
+            }
 
-    // Remove the restriction when no status is supplied.
-    if ('' === $stock_status) {
-        unset($query_args['stock_status']);
-    } else {
-        $query_args['stock_status'] = $stock_status;
-    }
-}
+            // Remove the restriction when no status is supplied.
+            if ('' === $stock_status) {
+                unset($query_args['stock_status']);
+            } else {
+                $query_args['stock_status'] = $stock_status;
+            }
+        }
 
         // Validate and normalize the category filter.
         if (array_key_exists('category', $query_args)) {
@@ -374,6 +402,324 @@ if (array_key_exists('stock_status', $query_args)) {
         }
 
         return $query_args;
+    }
+
+    /**
+     * Validate and normalize a WooCommerce product collection.
+     *
+     * @param mixed  $products    Retrieved product collection.
+     * @param string $return_type Expected product return format.
+     * @param int    $limit       Normalized product request limit.
+     * @return array|WP_Error Validated collection or error.
+     */
+    private function validate_product_collection(
+        $products,
+        $return_type,
+        $limit
+    ) {
+
+        // Require an array-based product collection.
+        if (! is_array($products)) {
+            return new WP_Error(
+                'asr_invalid_product_collection',
+                __(
+                    'WooCommerce returned an invalid product collection.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // Reject collections exceeding the requested limit.
+        if (count($products) > $limit) {
+            return new WP_Error(
+                'asr_product_response_limit_exceeded',
+                __(
+                    'The product response exceeds the requested limit.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'limit' => $limit,
+                    'actual_count' => count($products),
+                )
+            );
+        }
+
+        // Require sequential array indexes.
+        if (array_values($products) !== $products) {
+            return new WP_Error(
+                'asr_invalid_product_collection',
+                __(
+                    'The product collection has invalid indexes.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        $validated_products = array();
+
+        $seen_product_ids = array();
+
+        foreach ($products as $index => $product) {
+
+            // Validate the requested product return format.
+            if ('ids' === $return_type) {
+
+                $product_id =
+                    $this->normalize_positive_integer($product);
+            } else {
+
+                if (! $product instanceof WC_Product) {
+                    return new WP_Error(
+                        'asr_invalid_product_collection_item',
+                        __(
+                            'The collection contains an invalid product object.',
+                            'ai-shopping-ready'
+                        ),
+                        array(
+                            'index' => $index,
+                        )
+                    );
+                }
+
+                $product_id =
+                    $this->normalize_positive_integer(
+                        $product->get_id()
+                    );
+            }
+
+            // Reject invalid product identities.
+            if (null === $product_id) {
+                return new WP_Error(
+                    'asr_invalid_product_collection_item',
+                    __(
+                        'The collection contains an invalid product ID.',
+                        'ai-shopping-ready'
+                    ),
+                    array(
+                        'index' => $index,
+                    )
+                );
+            }
+
+            // Reject duplicate product identities.
+            if (isset($seen_product_ids[$product_id])) {
+                return new WP_Error(
+                    'asr_duplicate_product_response',
+                    __(
+                        'The product collection contains duplicate products.',
+                        'ai-shopping-ready'
+                    ),
+                    array(
+                        'product_id' => $product_id,
+                        'index' => $index,
+                    )
+                );
+            }
+
+            // Register the validated product identity.
+            $seen_product_ids[$product_id] = true;
+
+            // Preserve product objects and normalize numeric IDs.
+            $validated_products[] = 'ids' === $return_type
+                ? $product_id
+                : $product;
+        }
+
+        return $validated_products;
+    }
+
+    /**
+     * Validate WooCommerce pagination metadata.
+     *
+     * @param mixed $total         Total matching products.
+     * @param mixed $max_num_pages Maximum available pages.
+     * @param int   $product_count Number of returned products.
+     * @param array $query_args    Validated query arguments.
+     * @return array|WP_Error Normalized metadata or error.
+     */
+    private function validate_pagination_metadata(
+        $total,
+        $max_num_pages,
+        $product_count,
+        $query_args
+    ) {
+
+        // Normalize total matching products.
+        $total = $this->normalize_non_negative_integer(
+            $total
+        );
+
+        // Normalize maximum available pages.
+        $max_num_pages =
+            $this->normalize_non_negative_integer(
+                $max_num_pages
+            );
+
+        // Reject malformed pagination values.
+        if (
+            null === $total ||
+            null === $max_num_pages
+        ) {
+            return new WP_Error(
+                'asr_invalid_pagination_metadata',
+                __(
+                    'WooCommerce returned invalid pagination values.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'reason' => 'invalid_metadata_values',
+                )
+            );
+        }
+
+        $limit = $query_args['limit'];
+
+        $page = $query_args['page'];
+
+        // Calculate expected pages using integer arithmetic.
+        $expected_pages = intdiv($total, $limit);
+
+        if (0 !== $total % $limit) {
+            $expected_pages++;
+        }
+
+        // Verify total page count.
+        if ($max_num_pages !== $expected_pages) {
+            return new WP_Error(
+                'asr_invalid_pagination_metadata',
+                __(
+                    'The pagination page count is inconsistent.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'reason' => 'page_count_mismatch',
+                    'expected_pages' => $expected_pages,
+                    'actual_pages' => $max_num_pages,
+                )
+            );
+        }
+
+        // Determine the expected product count.
+        if (
+            0 === $total ||
+            $page > $max_num_pages
+        ) {
+
+            $expected_count = 0;
+        } else {
+
+            $offset = ($page - 1) * $limit;
+
+            $expected_count = min(
+                $limit,
+                $total - $offset
+            );
+        }
+
+        // Verify the actual collection size.
+        if ($product_count !== $expected_count) {
+            return new WP_Error(
+                'asr_invalid_pagination_metadata',
+                __(
+                    'The returned product count is inconsistent with pagination.',
+                    'ai-shopping-ready'
+                ),
+                array(
+                    'reason' => 'product_count_mismatch',
+                    'expected_count' => $expected_count,
+                    'actual_count' => $product_count,
+                    'page' => $page,
+                    'limit' => $limit,
+                )
+            );
+        }
+
+        // Return normalized pagination metadata.
+        return array(
+            'total' => $total,
+            'max_num_pages' => $max_num_pages,
+        );
+    }
+
+    /**
+     * Validate the WooCommerce product query response.
+     *
+     * @param mixed $response   WooCommerce query response.
+     * @param array $query_args Validated product query arguments.
+     * @return array|object|WP_Error Validated response or error.
+     */
+    private function validate_product_response(
+        $response,
+        $query_args
+    ) {
+
+        // Preserve existing WooCommerce errors.
+        if (is_wp_error($response)) {
+            return $response;
+        }
+
+        // WooCommerce returns product objects by default.
+        $return_type = $query_args['return'] ?? 'objects';
+
+        $limit = $query_args['limit'];
+
+        // Validate non-paginated responses.
+        if (false === $query_args['paginate']) {
+
+            return $this->validate_product_collection(
+                $response,
+                $return_type,
+                $limit
+            );
+        }
+
+        // Validate the paginated response structure.
+        if (
+            ! is_object($response) ||
+            ! isset(
+                $response->products,
+                $response->total,
+                $response->max_num_pages
+            )
+        ) {
+            return new WP_Error(
+                'asr_invalid_product_response',
+                __(
+                    'WooCommerce returned an invalid paginated response.',
+                    'ai-shopping-ready'
+                )
+            );
+        }
+
+        // Validate the paginated product collection.
+        $products = $this->validate_product_collection(
+            $response->products,
+            $return_type,
+            $limit
+        );
+
+        if (is_wp_error($products)) {
+            return $products;
+        }
+
+        // Validate pagination metadata.
+        $pagination = $this->validate_pagination_metadata(
+            $response->total,
+            $response->max_num_pages,
+            count($products),
+            $query_args
+        );
+
+        if (is_wp_error($pagination)) {
+            return $pagination;
+        }
+
+        // Return the validated pagination response.
+        return (object) array(
+            'products' => $products,
+            'total' => $pagination['total'],
+            'max_num_pages' => $pagination['max_num_pages'],
+        );
     }
 
     /**
@@ -500,6 +846,12 @@ if (array_key_exists('stock_status', $query_args)) {
 
             // Retrieve products through WooCommerce.
             $products = wc_get_products($query_args);
+
+            // Validate the retrieved WooCommerce response.
+            $products = $this->validate_product_response(
+                $products,
+                $query_args
+            );
         } catch (\Throwable $exception) {
 
             return new WP_Error(

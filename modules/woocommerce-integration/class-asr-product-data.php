@@ -1589,8 +1589,10 @@ class ASR_Product_Data
             $hierarchy_warnings = $warnings['asr_category_hierarchy_incomplete'] ?? array();
             $url_warnings = $warnings['asr_taxonomy_url_failed'] ?? array();
             if ($incomplete) {
-                if (! $missing_url || count($hierarchy_warnings) !== 1 ||
-                    ($hierarchy_warnings[0]['reason'] ?? null) !== $term['hierarchy_error']) {
+                if (
+                    ! $missing_url || count($hierarchy_warnings) !== 1 ||
+                    ($hierarchy_warnings[0]['reason'] ?? null) !== $term['hierarchy_error']
+                ) {
                     return $fail('inconsistent_hierarchy_warning');
                 }
             } elseif (! empty($hierarchy_warnings)) {

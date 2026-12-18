@@ -6,11 +6,12 @@
  * @package AI_Shopping_Ready
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
+if (! defined('ABSPATH')) {
     exit;
 }
 
-class ASR_Product_Sync {
+class ASR_Product_Sync
+{
 
     /**
      * Product repository instance.
@@ -60,9 +61,10 @@ class ASR_Product_Sync {
      *
      * @param int $product_id Product ID.
      */
-    public function handle_product_created( $product_id ) {
+    public function handle_product_created($product_id)
+    {
 
-        $this->sync_product( $product_id, 'created' );
+        $this->sync_product($product_id, 'created');
     }
 
 
@@ -71,9 +73,10 @@ class ASR_Product_Sync {
      *
      * @param int $product_id Product ID.
      */
-    public function handle_product_updated( $product_id ) {
+    public function handle_product_updated($product_id)
+    {
 
-        $this->sync_product( $product_id, 'updated' );
+        $this->sync_product($product_id, 'updated');
     }
 
 
@@ -82,11 +85,12 @@ class ASR_Product_Sync {
      *
      * @param int $product_id Product ID.
      */
-    public function handle_product_deleted( $product_id ) {
+    public function handle_product_deleted($product_id)
+    {
 
-        $product_id = absint( $product_id );
+        $product_id = absint($product_id);
 
-        if ( ! $product_id ) {
+        if (! $product_id) {
             return;
         }
 
@@ -109,11 +113,12 @@ class ASR_Product_Sync {
      * @param string $event      Synchronization event.
      * @return array|WP_Error
      */
-    public function sync_product( $product_id, $event = 'updated' ) {
+    public function sync_product($product_id, $event = 'updated')
+    {
 
-        $product_id = absint( $product_id );
+        $product_id = absint($product_id);
 
-        if ( ! $product_id ) {
+        if (! $product_id) {
 
             return new WP_Error(
                 'asr_invalid_product_id',
@@ -126,11 +131,11 @@ class ASR_Product_Sync {
             $product_id
         );
 
-        if ( is_wp_error( $product ) ) {
+        if (is_wp_error($product)) {
             return $product;
         }
 
-        if ( ! $product ) {
+        if (! $product) {
 
             return new WP_Error(
                 'asr_product_not_found',
@@ -139,9 +144,9 @@ class ASR_Product_Sync {
         }
 
         // Step 2: Extract product data.
-        $product_data = $this->product_data->extract( $product );
+        $product_data = $this->product_data->extract($product);
 
-        if ( is_wp_error( $product_data ) ) {
+        if (is_wp_error($product_data)) {
             return $product_data;
         }
 
@@ -150,7 +155,7 @@ class ASR_Product_Sync {
             $product
         );
 
-        if ( is_wp_error( $categories ) ) {
+        if (is_wp_error($categories)) {
             return $categories;
         }
 
@@ -159,7 +164,7 @@ class ASR_Product_Sync {
             $product
         );
 
-        if ( is_wp_error( $tags ) ) {
+        if (is_wp_error($tags)) {
             return $tags;
         }
 
@@ -168,8 +173,8 @@ class ASR_Product_Sync {
             'product'    => $product_data,
             'categories' => $categories,
             'tags'       => $tags,
-            'event'      => sanitize_key( $event ),
-            'synced_at'  => current_time( 'mysql' ),
+            'event'      => sanitize_key($event),
+            'synced_at'  => current_time('mysql'),
         );
 
         /**
