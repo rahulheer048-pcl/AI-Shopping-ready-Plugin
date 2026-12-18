@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 /**
  * Plugin Name: AI Shopping Ready
@@ -8,11 +8,9 @@
  * Text Domain: ai-shopping-ready
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
+if (! defined('ABSPATH')) {
     exit;
 }
-
-
 
 /*
 |--------------------------------------------------------------------------
@@ -20,16 +18,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 |--------------------------------------------------------------------------
 */
 
-define( 'ASR_VERSION', '1.0.0' );
+define('ASR_VERSION', '1.0.0');
 
-define( 'ASR_DB_VERSION', '1.0.0' );
+define('ASR_DB_VERSION', '1.1.0');
 
-define( 'ASR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define('ASR_PLUGIN_DIR', plugin_dir_path(__FILE__));
 
-define( 'ASR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+define('ASR_PLUGIN_URL', plugin_dir_url(__FILE__));
 
-define( 'ASR_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
-
+define('ASR_PLUGIN_BASENAME', plugin_basename(__FILE__));
 
 /*
 |--------------------------------------------------------------------------
@@ -39,12 +36,13 @@ define( 'ASR_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-loader.php';
 
-require_once ASR_PLUGIN_DIR . 'includes/class-asr-core.php';
-
 require_once ASR_PLUGIN_DIR . 'includes/database/class-asr-database.php';
+
+require_once ASR_PLUGIN_DIR . 'includes/database/class-asr-database-upgrader.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-activator.php';
 
+require_once ASR_PLUGIN_DIR . 'includes/class-asr-core.php';
 
 /*
 |--------------------------------------------------------------------------
@@ -54,9 +52,30 @@ require_once ASR_PLUGIN_DIR . 'includes/class-asr-activator.php';
 
 register_activation_hook(
     __FILE__,
-    array( 'ASR_Activator', 'activate' )
+    array('ASR_Activator', 'activate')
 );
 
+/*
+|--------------------------------------------------------------------------
+| Database Error Notice
+|--------------------------------------------------------------------------
+*/
+
+function asr_database_error_notice()
+{
+    if (! current_user_can('manage_options')) {
+        return;
+    }
+
+    echo '<div class="notice notice-error"><p>';
+
+    echo esc_html__(
+        'AI Shopping Ready is temporarily unavailable because its database requires a successful upgrade.',
+        'ai-shopping-ready'
+    );
+
+    echo '</p></div>';
+}
 
 /*
 |--------------------------------------------------------------------------
@@ -64,12 +83,49 @@ register_activation_hook(
 |--------------------------------------------------------------------------
 */
 
-function asr_run_plugin() {
+function asr_run_plugin()
+{
+    $upgrade_required =
+        ASR_Database_Upgrader::is_upgrade_required();
+
+    if (is_wp_error($upgrade_required)) {
+
+        add_action(
+            'admin_notices',
+            'asr_database_error_notice'
+        );
+
+        return;
+    }
+
+    if (true === $upgrade_required) {
+
+        // Execute migration only for authorized admin requests.
+        if (
+            ! is_admin() ||
+            wp_doing_ajax() ||
+            ! current_user_can('manage_options')
+        ) {
+            return;
+        }
+
+        $upgrade_result =
+            ASR_Database_Upgrader::maybe_upgrade();
+
+        if (true !== $upgrade_result) {
+
+            add_action(
+                'admin_notices',
+                'asr_database_error_notice'
+            );
+
+            return;
+        }
+    }
 
     $plugin = new ASR_Core();
 
     $plugin->run();
-
 }
 
-asr_run_plugin();
+add_action('plugins_loaded', 'asr_run_plugin');
