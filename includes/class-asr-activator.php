@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 /**
  * Fired during plugin activation.
@@ -6,31 +6,30 @@
  * @package AI_Shopping_Ready
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
+if (! defined('ABSPATH')) {
     exit;
 }
-                            
-class ASR_Activator {
 
+class ASR_Activator
+{
     /**
      * Run plugin activation tasks.
      */
-    public static function activate() {
-
+    public static function activate()
+    {
         self::check_requirements();
-
-        self::set_default_options();
 
         self::install_database();
 
+        self::set_default_options();
     }
 
     /**
      * Check minimum plugin requirements.
      */
-    private static function check_requirements() {
-
-        if ( version_compare( PHP_VERSION, '7.3', '<' ) ) {
+    private static function check_requirements()
+    {
+        if (version_compare(PHP_VERSION, '7.3', '<')) {
 
             wp_die(
                 esc_html__(
@@ -38,53 +37,39 @@ class ASR_Activator {
                     'ai-shopping-ready'
                 )
             );
-
         }
-
     }
 
     /**
      * Set default plugin options.
      */
-    private static function set_default_options() {
+    private static function set_default_options()
+    {
+        if (false === get_option('asr_plugin_version')) {
 
-        if ( false === get_option( 'asr_plugin_version' ) ) {
-
-            add_option( 'asr_plugin_version', ASR_VERSION );
-
+            add_option(
+                'asr_plugin_version',
+                ASR_VERSION
+            );
         }
-
     }
 
     /**
-     * Install ASR database tables.
+     * Install or upgrade ASR database tables.
      */
-    private static function install_database() {
+    private static function install_database()
+    {
+        $result =
+            ASR_Database_Upgrader::maybe_upgrade();
 
-        $database_created = ASR_Database::create_tables();
-
-        if ( ! $database_created ) {
+        if (true !== $result) {
 
             wp_die(
                 esc_html__(
-                    'AI Shopping Ready database installation failed. Please check your database permissions and try again.',
+                    'AI Shopping Ready database installation or upgrade failed. Please check your database permissions and try again.',
                     'ai-shopping-ready'
                 )
             );
-
         }
-
-        self::set_database_version();
-
     }
-
-    /**
-     * Save database schema version after successful installation.
-     */
-    private static function set_database_version() {
-
-        update_option( 'asr_db_version', ASR_DB_VERSION );
-
-    }
-
 }
