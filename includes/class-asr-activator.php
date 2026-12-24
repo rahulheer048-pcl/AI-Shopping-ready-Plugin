@@ -24,6 +24,7 @@ class ASR_Activator
         self::set_default_options();
     }
 
+
     /**
      * Check minimum plugin requirements.
      */
@@ -40,6 +41,7 @@ class ASR_Activator
         }
     }
 
+
     /**
      * Set default plugin options.
      */
@@ -53,6 +55,7 @@ class ASR_Activator
             );
         }
     }
+
 
     /**
      * Install or upgrade ASR database tables.

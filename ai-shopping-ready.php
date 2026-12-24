@@ -12,6 +12,7 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+
 /*
 |--------------------------------------------------------------------------
 | Plugin Constants
@@ -28,6 +29,8 @@ define('ASR_PLUGIN_URL', plugin_dir_url(__FILE__));
 
 define('ASR_PLUGIN_BASENAME', plugin_basename(__FILE__));
 
+
+
 /*
 |--------------------------------------------------------------------------
 | Load Core Dependencies
@@ -39,6 +42,12 @@ require_once ASR_PLUGIN_DIR . 'includes/class-asr-loader.php';
 require_once ASR_PLUGIN_DIR . 'includes/database/class-asr-database.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/database/class-asr-database-upgrader.php';
+
+// Load Central AI Server API configuration.
+require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-api-config.php';
+
+// Load Central AI Server HTTP client.
+require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-api-client.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-activator.php';
 
@@ -54,6 +63,7 @@ register_activation_hook(
     __FILE__,
     array('ASR_Activator', 'activate')
 );
+
 
 /*
 |--------------------------------------------------------------------------
@@ -76,6 +86,7 @@ function asr_database_error_notice()
 
     echo '</p></div>';
 }
+
 
 /*
 |--------------------------------------------------------------------------

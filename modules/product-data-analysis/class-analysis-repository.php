@@ -20,25 +20,11 @@ class ASR_Analysis_Repository
     private $wpdb;
 
     /**
-     * Product analysis table name.
+     * ASR database table names.
      *
-     * @var string
+     * @var array
      */
-    private $analysis_table;
-
-    /**
-     * Product scores table name.
-     *
-     * @var string
-     */
-    private $scores_table;
-
-    /**
-     * Analysis issues table name.
-     *
-     * @var string
-     */
-    private $issues_table;
+    private $tables;
 
     /**
      * Constructor.
@@ -49,14 +35,7 @@ class ASR_Analysis_Repository
 
         $this->wpdb = $wpdb;
 
-        $this->analysis_table =
-            $wpdb->prefix . 'asr_product_analysis';
-
-        $this->scores_table =
-            $wpdb->prefix . 'asr_product_scores';
-
-        $this->issues_table =
-            $wpdb->prefix . 'asr_analysis_issues';
+        $this->tables = ASR_Database::get_table_names();
     }
 
 
@@ -628,138 +607,116 @@ class ASR_Analysis_Repository
     }
 
 
-    /**
-     * Save a complete product analysis within a database transaction.
-     *
-     * @param array       $product_data          Standardized product data.
-     * @param array       $analysis_result       Product analysis result.
-     * @param string|null $analysis_started_at   Analysis start time in UTC.
-     * @param string|null $analysis_completed_at Analysis completion time in UTC.
-     *
-     * @return int|WP_Error
-     */
-    public function save_analysis(
+  /**
+ * Save a complete product analysis within a database transaction.
+ *
+ * @param array       $product_data          Standardized product data.
+ * @param array       $analysis_result       Product analysis result.
+ * @param string|null $analysis_started_at   Analysis start time in UTC.
+ * @param string|null $analysis_completed_at Analysis completion time in UTC.
+ *
+ * @return int|WP_Error
+ */
+public function save_analysis(
+    $product_data,
+    $analysis_result,
+    $analysis_started_at = null,
+    $analysis_completed_at = null
+) {
+
+    // 1. Validate the complete analysis payload.
+    $validation = $this->validate_analysis_data(
         $product_data,
-        $analysis_result,
-        $analysis_started_at = null,
-        $analysis_completed_at = null
-    ) {
+        $analysis_result
+    );
 
-        // 1. Validate the complete analysis payload, this will checks that if product data and analysis resuly is valid or not.
-        $validation = $this->validate_analysis_data(
+    if (is_wp_error($validation)) {
+        return $validation;
+    }
+
+    // 2. Start the database transaction.
+    $transaction_started = $this->wpdb->query(
+        'START TRANSACTION'
+    );
+
+    if (false === $transaction_started) {
+
+        return new WP_Error(
+            'asr_transaction_start_failed',
+            __(
+                'Unable to start the analysis database transaction.',
+                'ai-shopping-ready'
+            )
+        );
+    }
+
+    try {
+
+        // 3. Insert the parent analysis record.
+        $analysis_id = $this->insert_analysis(
             $product_data,
-            $analysis_result
+            $analysis_result,
+            $analysis_started_at,
+            $analysis_completed_at
         );
 
-        // if there is any error in the above protion then the following code will be executed.
-
-        if (is_wp_error($validation)) {
-            return $validation;
+        if (is_wp_error($analysis_id)) {
+            return $this->rollback_analysis($analysis_id);
         }
 
-        // we have Implemented the validation logic to ensure if data is valid or not because if the data is invalid then no need to start transaction.
-
-        // 2. Start the database transaction.
-        $transaction_started = $this->wpdb->query(
-            'START TRANSACTION'
+        // 4. Save individual category scores.
+        $scores_saved = $this->save_scores(
+            $analysis_id,
+            $analysis_result['scoring']['field_scores']
         );
 
-        // if there is any error in the above protion then the following code will be executed.
-
-        if (is_wp_error($validation)) {
-            return $validation;
+        if (is_wp_error($scores_saved)) {
+            return $this->rollback_analysis($scores_saved);
         }
 
-        // we have Implemented the validation logic to ensure if data is valid or not because if the data is invalid then no need to start transaction.
-
-        // 2. Start the database transaction.
-        $transaction_started = $this->wpdb->query(
-            'START TRANSACTION'
+        // 5. Save identified analysis issues.
+        $issues_saved = $this->save_issues(
+            $analysis_id,
+            $analysis_result['issues']
         );
 
-        if (false === $transaction_started) { // this check is very important because it will checks if the transaction is started or not. if in case transaction will not start this check will be executed and returns error.
-
-            return new WP_Error(
-                'asr_transaction_start_failed',
-                __(
-                    'Unable to start the analysis database transaction.',
-                    'ai-shopping-ready'
-                )
-            );
+        if (is_wp_error($issues_saved)) {
+            return $this->rollback_analysis($issues_saved);
         }
 
+        // 6. Commit the database transaction.
+        $committed = $this->wpdb->query('COMMIT');
 
-        try {
+        if (false === $committed) {
 
-            // 3. Insert the parent analysis record and retrieve the generated analysis ID.
-            $analysis_id = $this->insert_analysis(
-                $product_data,
-                $analysis_result,
-                $analysis_started_at,
-                $analysis_completed_at
-            );
-
-            // if the analysis_id is not valid the following statement will be executed and it will rollback the transaction and return the error.
-            if (is_wp_error($analysis_id)) {
-                return $this->rollback_analysis($analysis_id);
-            }
-
-            // 4. Save individual field scores with the analysis ID.
-            $scores_saved = $this->save_scores(
-                $analysis_id,
-                $analysis_result['scoring']['field_scores']
-            );
-
-            // if the scores_saved is not valid the following statement will be executed and it will rollback the transaction and return the error.
-            if (is_wp_error($scores_saved)) {
-                return $this->rollback_analysis($scores_saved);
-            }
-
-            // 5. Save identified analysis issues.
-            $issues_saved = $this->save_issues(
-                $analysis_id,
-                $analysis_result['issues']
-            );
-
-            // if the issues_saved is not valid the following statement will be executed and it will rollback the transaction and return the error.
-            if (is_wp_error($issues_saved)) {
-                return $this->rollback_analysis($issues_saved);
-            }
-
-            // 6. Commit gives the instruction to MYSQL to complete the transacation and confirm the finalized changes.
-            $committed = $this->wpdb->query('COMMIT');
-
-            // if the commmit is not valid or the commit is failed to execute then it will rollback the transaction and return the error.
-            if (false === $committed) {
-
-                return $this->rollback_analysis(
-                    new WP_Error(
-                        'asr_transaction_commit_failed',
-                        __(
-                            'Unable to confirm that the analysis was saved.',
-                            'ai-shopping-ready'
-                        )
-                    )
-                );
-            }
-
-            // 7. Return the successfully persisted analysis ID.
-            return $analysis_id;
-        } catch (\Throwable $exception) {   // \Throwbale can handle both Interface_Exception and PHP errors object.
-
-            // 8. Handle unexpected execution failures.
             return $this->rollback_analysis(
                 new WP_Error(
-                    'asr_analysis_persistence_failed',
+                    'asr_transaction_commit_failed',
                     __(
-                        'An unexpected error occurred while saving the analysis.',
+                        'Unable to confirm that the analysis was saved.',
                         'ai-shopping-ready'
                     )
                 )
             );
         }
-    }
 
+        // 7. Return the successfully persisted analysis ID.
+        return $analysis_id;
+
+    } catch (\Throwable $exception) {
+
+        // 8. Handle unexpected execution failures.
+        return $this->rollback_analysis(
+            new WP_Error(
+                'asr_analysis_persistence_failed',
+                __(
+                    'An unexpected error occurred while saving the analysis.',
+                    'ai-shopping-ready'
+                )
+            )
+        );
+    }
+}
 
     /**
      * Roll back the analysis transaction and return an error.
