@@ -1,411 +1,92 @@
 <?php
 
-/**
- * Final category and stock filtering regression tests.
- *
- * Temporary CLI testing script.
- */
-
+/** Portable category and stock regression tests (local CLI only). */
 if (PHP_SAPI !== 'cli') {
     exit;
 }
-
 require_once dirname(__DIR__, 3) . '/wp-load.php';
-
-require_once __DIR__ .
-    '/modules/woocommerce-integration/class-asr-product-repository.php';
-
+require_once __DIR__ . '/modules/woocommerce-integration/class-asr-product-repository.php';
+require_once __DIR__ . '/tests/class-asr-test-fixtures.php';
 $repository = new ASR_Product_Repository();
-
-$original_ids = array(
-    569,
-    611,
-    651,
-    655,
-    656,
-    657,
-    658,
-);
-
-$tests = array(
-
-    'original_catalogue' => array(
-        'args' => array(),
-        'expected' => $original_ids,
-    ),
-
-    'empty_category' => array(
-        'args' => array(
-            'category' => '',
-        ),
-        'expected' => $original_ids,
-    ),
-
-    'empty_category_array' => array(
-        'args' => array(
-            'category' => array(),
-        ),
-        'expected' => $original_ids,
-    ),
-
-    'empty_stock_status' => array(
-        'args' => array(
-            'stock_status' => '',
-        ),
-        'expected' => $original_ids,
-    ),
-
-    'all_empty_filters' => array(
-        'args' => array(
-            's' => '',
-            'category' => '',
-            'stock_status' => '',
-        ),
-        'expected' => $original_ids,
-    ),
-
-    'product_name_search' => array(
-        'args' => array(
-            's' => 'MacBook',
-        ),
-        'expected' => array(569),
-    ),
-
-    'parent_sku_search' => array(
-        'args' => array(
-            's' => '100245',
-        ),
-        'expected' => array(569),
-    ),
-
-    'partial_sku_search' => array(
-        'args' => array(
-            's' => '0245',
-        ),
-        'expected' => array(569),
-    ),
-
-    'first_variation_sku' => array(
-        'args' => array(
-            's' => 'ASR-TEST-LAPTOP-1',
-        ),
-        'expected' => array(651),
-    ),
-
-    'second_variation_sku' => array(
-        'args' => array(
-            's' => 'ASR-TEST-LAPTOP-2',
-        ),
-        'expected' => array(651),
-    ),
-
-    'single_category_slug' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => 'laptop',
-        ),
-        'expected' => array(569),
-    ),
-
-    'single_category_array' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => array('laptop'),
-        ),
-        'expected' => array(569),
-    ),
-
-    'multiple_categories' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => array(
-                'laptop',
-                'macbook',
-            ),
-        ),
-        'expected' => array(569),
-    ),
-
-    'duplicate_categories' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => array(
-                'laptop',
-                'laptop',
-            ),
-        ),
-        'expected' => array(569),
-    ),
-
-    'nonexistent_category' => array(
-        'args' => array(
-            'category' =>
-                'asr-nonexistent-category-987654',
-        ),
-        'expected' => array(),
-    ),
-
-    'existing_and_nonexistent_category' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => array(
-                'laptop',
-                'asr-nonexistent-category-987654',
-            ),
-        ),
-        'expected' => array(569),
-    ),
-
-    'combined_matching_filters' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => 'laptop',
-            'stock_status' => 'instock',
-        ),
-        'expected' => array(569),
-    ),
-
-    'combined_nonmatching_stock' => array(
-        'args' => array(
-            's' => '100245',
-            'category' => 'laptop',
-            'stock_status' => 'outofstock',
-        ),
-        'expected' => array(),
-    ),
-
-    'variation_parent_stock_match' => array(
-        'args' => array(
-            's' => 'ASR-TEST-LAPTOP-2',
-            'category' => 'laptop',
-            'stock_status' => 'instock',
-        ),
-        'expected' => array(651),
-    ),
-
-    'variation_parent_stock_mismatch' => array(
-        'args' => array(
-            's' => 'ASR-TEST-LAPTOP-2',
-            'category' => 'laptop',
-            'stock_status' => 'outofstock',
-        ),
-        'expected' => array(),
-    ),
-
-    'invalid_category' => array(
-        'args' => array(
-            'category' => 60,
-        ),
-        'expected_error' => 'category',
-    ),
-
-    'invalid_stock_status' => array(
-        'args' => array(
-            'stock_status' => 'available',
-        ),
-        'expected_error' => 'stock_status',
-    ),
-
-    'invalid_nested_category' => array(
-        'args' => array(
-            'category' => array(
-                array('laptop'),
-            ),
-        ),
-        'expected_error' => 'category',
-    ),
-
-    'invalid_stock_type' => array(
-        'args' => array(
-            'stock_status' => true,
-        ),
-        'expected_error' => 'stock_status',
-    ),
-
-    'nonexistent_search' => array(
-        'args' => array(
-            's' => 'ASR-NONEXISTENT-987654',
-        ),
-        'expected' => array(),
-    ),
-
-    'temporary_products_removed' => array(
-        'args' => array(
-            's' => 'ASR-FILTER-',
-        ),
-        'expected' => array(),
-    ),
-
-    'pagination_first_page' => array(
-        'args' => array(
-            'limit' => 3,
-            'page' => 1,
-            'orderby' => 'ID',
-            'order' => 'ASC',
-        ),
-        'expected' => array(569, 611, 651),
-        'expected_total' => 7,
-        'expected_pages' => 3,
-    ),
-
-    'pagination_second_page' => array(
-        'args' => array(
-            'limit' => 3,
-            'page' => 2,
-            'orderby' => 'ID',
-            'order' => 'ASC',
-        ),
-        'expected' => array(655, 656, 657),
-        'expected_total' => 7,
-        'expected_pages' => 3,
-    ),
-
-    'pagination_last_page' => array(
-        'args' => array(
-            'limit' => 3,
-            'page' => 3,
-            'orderby' => 'ID',
-            'order' => 'ASC',
-        ),
-        'expected' => array(658),
-        'expected_total' => 7,
-        'expected_pages' => 3,
-    ),
-
-    'unrestricted_query_restored' => array(
-        'args' => array(),
-        'expected' => $original_ids,
-    ),
-);
-
-$passed = 0;
-$failed = 0;
-$results = array();
-
-foreach ($tests as $name => $test) {
-
-    $args = array_merge(
-        array(
-            'limit' => 100,
-            'paginate' => true,
-            'return' => 'ids',
-        ),
-        $test['args']
-    );
-
-    $result = $repository->get_products($args);
-
-    if (is_wp_error($result)) {
-
-        $error_data = $result->get_error_data();
-
-        $test_passed =
-            isset($test['expected_error']) &&
-            'asr_invalid_product_query_argument' ===
-                $result->get_error_code() &&
-            is_array($error_data) &&
-            $test['expected_error'] ===
-                ($error_data['argument'] ?? '');
-
-        $details = array(
-            'error_code' => $result->get_error_code(),
-            'error_data' => $error_data,
-        );
-
-    } elseif (
-        ! is_object($result) ||
-        ! isset(
-            $result->products,
-            $result->total,
-            $result->max_num_pages
-        ) ||
-        ! is_array($result->products)
-    ) {
-
-        $test_passed = false;
-
-        $details = array(
-            'reason' => 'Invalid response structure.',
-        );
-
-    } elseif (isset($test['expected_error'])) {
-
-        $test_passed = false;
-
-        $details = array(
-            'reason' => 'Expected WP_Error not returned.',
-        );
-
-    } else {
-
-        $actual_ids = $result->products;
-        $expected_ids = $test['expected'];
-
-        // Preserve ordering for pagination tests.
-        if (! isset($test['expected_pages'])) {
-            sort($actual_ids, SORT_NUMERIC);
-            sort($expected_ids, SORT_NUMERIC);
+$fixtures = new ASR_Test_Fixtures();
+$results = [];
+try {
+    $fixtures->create();
+    $ids = $fixtures->ids;
+    $sku = $fixtures->sku;
+    $laptop = $fixtures->categories['laptop'];
+    $macbook = $fixtures->categories['macbook'];
+    $missing = $fixtures->prefix . '-nonexistent';
+    $v1 = $fixtures->variation_skus[0];
+    $v2 = $fixtures->variation_skus[1];
+    // Define expectations independently from repository responses.
+    $tests = [
+        'original_catalogue' => [[], $ids],
+        'empty_category' => [['category' => ''], $ids],
+        'empty_category_array' => [['category' => []], $ids],
+        'empty_stock_status' => [['stock_status' => ''], $ids],
+        'all_empty_filters' => [['s' => '', 'category' => '', 'stock_status' => ''], $ids],
+        'product_name_search' => [['s' => $fixtures->prefix . ' MacBook'], [$ids[0]]],
+        'parent_sku_search' => [['s' => $sku], [$ids[0]]],
+        'partial_sku_search' => [['s' => substr($sku, -8)], [$ids[0]]],
+        'first_variation_sku' => [['s' => $v1], [$ids[2]]],
+        'second_variation_sku' => [['s' => $v2], [$ids[2]]],
+        'single_category_slug' => [['s' => $sku, 'category' => $laptop], [$ids[0]]],
+        'single_category_array' => [['s' => $sku, 'category' => [$laptop]], [$ids[0]]],
+        'multiple_categories' => [['s' => $sku, 'category' => [$laptop, $macbook]], [$ids[0]]],
+        'duplicate_categories' => [['s' => $sku, 'category' => [$laptop, $laptop]], [$ids[0]]],
+        'nonexistent_category' => [['category' => $missing], []],
+        'existing_and_nonexistent_category' => [['s' => $sku, 'category' => [$laptop, $missing]], [$ids[0]]],
+        'combined_matching_filters' => [['s' => $sku, 'category' => $laptop, 'stock_status' => 'instock'], [$ids[0]]],
+        'combined_nonmatching_stock' => [['s' => $sku, 'category' => $laptop, 'stock_status' => 'outofstock'], []],
+        'variation_parent_stock_match' => [['s' => $v2, 'category' => $laptop, 'stock_status' => 'instock'], [$ids[2]]],
+        'variation_parent_stock_mismatch' => [['s' => $v2, 'category' => $laptop, 'stock_status' => 'outofstock'], []],
+        'invalid_category' => [['category' => 60], 'category'],
+        'invalid_stock_status' => [['stock_status' => 'available'], 'stock_status'],
+        'invalid_nested_category' => [['category' => [[$laptop]]], 'category'],
+        'invalid_stock_type' => [['stock_status' => true], 'stock_status'],
+        'nonexistent_search' => [['s' => $missing], []],
+        'pagination_first_page' => [['limit' => 3, 'page' => 1, 'orderby' => 'ID', 'order' => 'ASC'], array_slice($ids, 0, 3), 7, 3],
+        'pagination_second_page' => [['limit' => 3, 'page' => 2, 'orderby' => 'ID', 'order' => 'ASC'], array_slice($ids, 3, 3), 7, 3],
+        'pagination_last_page' => [['limit' => 3, 'page' => 3, 'orderby' => 'ID', 'order' => 'ASC'], array_slice($ids, 6, 1), 7, 3],
+        'unrestricted_query_restored' => [[], $ids],
+    ];
+    foreach ($tests as $name => $test) {
+        $args = array_merge(['limit' => 100, 'paginate' => true, 'return' => 'ids'], $test[0]);
+        $result = $repository->get_products($args);
+        $expected = $test[1];
+        $ok = false;
+        if (is_wp_error($result)) {
+            $data = $result->get_error_data();
+            $ok = is_string($expected) && $result->get_error_code() === 'asr_invalid_product_query_argument' && is_array($data) && ($data['argument'] ?? null) === $expected;
+            $details = ['error_code' => $result->get_error_code(), 'error_data' => $data];
+        } elseif (is_array($expected) && is_object($result) && isset($result->products, $result->total, $result->max_num_pages) && is_array($result->products)) {
+            $actual = $result->products;
+            if (!isset($test[3])) {
+                sort($actual, SORT_NUMERIC);
+                sort($expected, SORT_NUMERIC);
+            }
+            $total = $test[2] ?? count($expected);
+            $pages = $test[3] ?? ($total > 0 ? 1 : 0);
+            $unique = count($actual) === count(array_unique($actual));
+            $ok = $actual === $expected && (int)$result->total === $total && (int)$result->max_num_pages === $pages && $unique;
+            $details = ['expected_ids' => $expected, 'actual_ids' => $actual, 'expected_total' => $total, 'actual_total' => (int)$result->total, 'expected_pages' => $pages, 'actual_pages' => (int)$result->max_num_pages, 'unique_ids' => $unique];
+        } else {
+            $details = ['reason' => 'Unexpected response structure or missing expected error'];
         }
-
-        $expected_total =
-            $test['expected_total'] ??
-            count($expected_ids);
-
-        $expected_pages =
-            $test['expected_pages'] ??
-            ($expected_total > 0 ? 1 : 0);
-
-        $unique_ids =
-            count($actual_ids) ===
-            count(array_unique($actual_ids));
-
-        $test_passed =
-            $actual_ids === $expected_ids &&
-            (int) $result->total === $expected_total &&
-            (int) $result->max_num_pages ===
-                $expected_pages &&
-            $unique_ids;
-
-        $details = array(
-            'expected_ids' => $expected_ids,
-            'actual_ids' => $actual_ids,
-
-            'expected_total' => $expected_total,
-            'actual_total' => (int) $result->total,
-
-            'expected_pages' => $expected_pages,
-            'actual_pages' => (int) $result->max_num_pages,
-
-            'unique_ids' => $unique_ids,
-        );
+        $results[$name] = array_merge(['status' => $ok ? 'PASSED' : 'FAILED'], $details);
     }
-
-    $results[$name] = array_merge(
-        array(
-            'status' => $test_passed
-                ? 'PASSED'
-                : 'FAILED',
-        ),
-        $details
-    );
-
-    if ($test_passed) {
-        $passed++;
-    } else {
-        $failed++;
-    }
+} finally {
+    // Remove the scope and verify fixture deletion and original catalogue IDs.
+    $fixtures->cleanup();
 }
-
-echo wp_json_encode(
-    array(
-        'summary' => array(
-            'total_tests' => count($tests),
-            'passed' => $passed,
-            'failed' => $failed,
-        ),
-        'results' => $results,
-    ),
-    JSON_PRETTY_PRINT
-);
-
+// Verify fixture search after cleanup, without the fixture query scope.
+$result = $repository->get_products(['s' => $fixtures->prefix, 'limit' => 100, 'paginate' => true, 'return' => 'ids']);
+$ok = !is_wp_error($result) && is_object($result) && ($result->products ?? null) === [] && ($result->total ?? null) === 0 && ($result->max_num_pages ?? null) === 0;
+$results['temporary_products_removed'] = ['status' => $ok ? 'PASSED' : 'FAILED'];
+$passed = count(array_filter($results, static function ($r) {
+    return $r['status'] === 'PASSED';
+}));
+$failed = count($results) - $passed;
+echo wp_json_encode(['cleanup_verified' => true, 'summary' => ['total_tests' => count($results), 'passed' => $passed, 'failed' => $failed], 'results' => $results], JSON_PRETTY_PRINT), PHP_EOL;
 exit($failed > 0 ? 1 : 0);

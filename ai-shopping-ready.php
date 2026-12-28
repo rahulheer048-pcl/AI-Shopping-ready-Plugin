@@ -21,7 +21,7 @@ if (! defined('ABSPATH')) {
 
 define('ASR_VERSION', '1.0.0');
 
-define('ASR_DB_VERSION', '1.1.0');
+define('ASR_DB_VERSION', '1.2.0');
 
 define('ASR_PLUGIN_DIR', plugin_dir_path(__FILE__));
 
@@ -48,6 +48,24 @@ require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-api-config.php';
 
 // Load Central AI Server HTTP client.
 require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-api-client.php';
+
+// Load Central AI Server product data mapper.
+require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-product-mapper.php';
+
+// Load the Central AI analysis orchestration module.
+require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-ai-analysis.php';
+
+// Load the AI response normalization service.
+require_once ASR_PLUGIN_DIR . 'includes/api/class-asr-ai-response-handler.php';
+
+// Load the rule-based analysis repository.
+require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-analysis-repository.php';
+
+// Load the AI analysis repository.
+require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-ai-analysis-repository.php';
+
+// Load the AI analysis persistence repository.
+require_once ASR_PLUGIN_DIR . 'modules/product-data-analysis/class-ai-analysis-repository.php';
 
 require_once ASR_PLUGIN_DIR . 'includes/class-asr-activator.php';
 

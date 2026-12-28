@@ -60,6 +60,7 @@ class ASR_Database
             product_id bigint(20) unsigned NOT NULL,
             analysis_version varchar(30) NOT NULL,
             analysis_type varchar(20) NOT NULL DEFAULT 'rule_based',
+            ai_request_id char(36) DEFAULT NULL,
             status varchar(20) NOT NULL,
             overall_score decimal(5,2) DEFAULT NULL,
             ai_provider varchar(50) DEFAULT NULL,
@@ -72,6 +73,7 @@ class ASR_Database
             analysis_completed_at datetime DEFAULT NULL,
             created_at datetime NOT NULL,
             PRIMARY KEY  (analysis_id),
+            UNIQUE KEY ai_request_id (ai_request_id),
             KEY product_id (product_id),
             KEY status (status),
             KEY created_at (created_at)
@@ -275,12 +277,12 @@ class ASR_Database
     private static function get_required_analysis_columns()
     {
         return array(
-
             'product_analysis' => array(
                 'analysis_id',
                 'product_id',
                 'analysis_version',
                 'analysis_type',
+                'ai_request_id',
                 'status',
                 'overall_score',
                 'ai_provider',
@@ -293,7 +295,6 @@ class ASR_Database
                 'analysis_completed_at',
                 'created_at',
             ),
-
             'product_scores' => array(
                 'score_id',
                 'analysis_id',
@@ -436,6 +437,113 @@ class ASR_Database
         }
 
         // 10. All required analysis tables passed verification.
+        return true;
+    }
+
+    /**
+     * Verify the AI request identifier column and unique index.
+     *
+     * @return true|WP_Error
+     */
+    private static function verify_ai_request_schema()
+    {
+        global $wpdb;
+
+        $tables = self::get_table_names();
+
+        $table_name = $tables['product_analysis'];
+
+        // Validate the SQL table identifier.
+        if (
+            ! is_string($table_name) ||
+            ! preg_match('/^[a-zA-Z0-9_]+$/D', $table_name)
+        ) {
+            return new WP_Error(
+                'asr_invalid_table_name',
+                'Invalid product analysis table name.'
+            );
+        }
+
+        // Retrieve the AI request identifier column definition.
+        $column = $wpdb->get_row(
+            $wpdb->prepare(
+                "SHOW FULL COLUMNS FROM `{$table_name}`
+             WHERE Field = %s",
+                'ai_request_id'
+            ),
+            ARRAY_A
+        );
+
+        // Verify that the column exists.
+        if (
+            '' !== $wpdb->last_error ||
+            ! is_array($column)
+        ) {
+            return new WP_Error(
+                'asr_ai_request_column_missing',
+                'AI request identifier column is missing.'
+            );
+        }
+
+        // Require a nullable CHAR(36) column with a NULL default.
+        if (
+            'char(36)' !== strtolower($column['Type'] ?? '') ||
+            'YES' !== ($column['Null'] ?? '') ||
+            ! array_key_exists('Default', $column) ||
+            null !== $column['Default']
+        ) {
+            return new WP_Error(
+                'asr_invalid_ai_request_column',
+                'AI request identifier column has an invalid definition.'
+            );
+        }
+
+        // Retrieve all components of the expected unique index.
+        $indexes = $wpdb->get_results(
+            $wpdb->prepare(
+                "SHOW INDEX FROM `{$table_name}`
+             WHERE Key_name = %s",
+                'ai_request_id'
+            ),
+            ARRAY_A
+        );
+
+        // Reject missing indexes and composite indexes.
+        if (
+            '' !== $wpdb->last_error ||
+            ! is_array($indexes) ||
+            1 !== count($indexes)
+        ) {
+            return new WP_Error(
+                'asr_ai_request_index_missing',
+                'AI request unique index is missing or invalid.'
+            );
+        }
+
+        $index = $indexes[0];
+
+        // Require a full-column, single-column unique index.
+        if (
+            'ai_request_id' !== ($index['Column_name'] ?? '') ||
+            '0' !== (string) ($index['Non_unique'] ?? '') ||
+            '1' !== (string) ($index['Seq_in_index'] ?? '') ||
+            ! array_key_exists('Sub_part', $index) ||
+            null !== $index['Sub_part']
+        ) {
+            return new WP_Error(
+                'asr_invalid_ai_request_index',
+                'AI request identifier must have a full unique index.'
+            );
+        }
+
+        // 10. Verify AI request identifier and duplicate protection.
+        $ai_schema_verified = self::verify_ai_request_schema();
+
+        if (is_wp_error($ai_schema_verified)) {
+            return $ai_schema_verified;
+        }
+
+        // 11. All required analysis tables passed verification.
         return true;
     }
 }
