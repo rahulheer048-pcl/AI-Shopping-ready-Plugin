@@ -97,6 +97,13 @@ class ASR_Core
     protected $product_sync;
 
     /**
+     * AI dashboard AJAX controller.
+     *
+     * @var ASR_AI_Ajax
+     */
+    protected $ai_ajax;
+
+    /**
      * Product testing controller.
      *
      * @var ASR_Product_Test
@@ -128,6 +135,9 @@ class ASR_Core
 
         // Admin controller.
         require_once ASR_PLUGIN_DIR . 'admin/class-asr-admin.php';
+
+        // AI dashboard AJAX controller.
+        require_once ASR_PLUGIN_DIR . 'admin/class-asr-ai-ajax.php';
 
         // WooCommerce integration classes.
         require_once ASR_PLUGIN_DIR . 'modules/woocommerce-integration/class-asr-woocommerce-compatibility.php';
@@ -196,6 +206,12 @@ class ASR_Core
             $this->product_data
         );
 
+        // Initialize the AI dashboard AJAX controller.
+        $this->ai_ajax = new ASR_AI_Ajax(
+            new ASR_AI_Analysis(),
+            new ASR_AI_Analysis_Repository()
+        );
+
 
         // Initialize product testing controller.
         $this->product_test = new ASR_Product_Test(
@@ -243,6 +259,51 @@ class ASR_Core
             'admin_enqueue_scripts',
             $this->admin,
             'enqueue_scripts'
+        );
+
+        // Execute and save a new AI product analysis.
+        $this->loader->add_action(
+            'wp_ajax_asr_analyze_product',
+            $this->ai_ajax,
+            'analyze_product',
+            10,
+            0
+        );
+
+        // Retrieve a saved AI analysis.
+        $this->loader->add_action(
+            'wp_ajax_asr_get_ai_analysis',
+            $this->ai_ajax,
+            'get_analysis',
+            10,
+            0
+        );
+
+        // Retrieve paginated AI analysis history.
+        $this->loader->add_action(
+            'wp_ajax_asr_get_ai_history',
+            $this->ai_ajax,
+            'get_history',
+            10,
+            0
+        );
+
+        // Retrieve AI dashboard statistics.
+        $this->loader->add_action(
+            'wp_ajax_asr_get_ai_statistics',
+            $this->ai_ajax,
+            'get_statistics',
+            10,
+            0
+        );
+
+        // Retrieve a saved AI analysis.
+        $this->loader->add_action(
+            'wp_ajax_asr_get_ai_analysis',
+            $this->ai_ajax,
+            'get_analysis',
+            10,
+            0
         );
     }
 

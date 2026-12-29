@@ -72,28 +72,28 @@ class ASR_AI_Analysis_Repository
         // Prepare AI-specific metadata.
         $metadata = array(
             'response_version' =>
-                $response['response_version'],
+            $response['response_version'],
 
             'summary' =>
-                $response['summary'],
+            $response['summary'],
 
             'issues' =>
-                $response['issues'],
+            $response['issues'],
 
             'total_issues' =>
-                $response['total_issues'],
+            $response['total_issues'],
 
             'missing_information' =>
-                $response['missing_information'],
+            $response['missing_information'],
 
             'total_missing_information' =>
-                $response['total_missing_information'],
+            $response['total_missing_information'],
 
             'usage' =>
-                $response['usage'],
+            $response['usage'],
 
             'metadata' =>
-                $response['metadata'],
+            $response['metadata'],
         );
 
         $metadata_json = wp_json_encode($metadata);
@@ -101,7 +101,7 @@ class ASR_AI_Analysis_Repository
         if (
             false === $metadata_json ||
             strlen($metadata_json) >
-                self::MAX_METADATA_BYTES
+            self::MAX_METADATA_BYTES
         ) {
             return $this->error(
                 'metadata_encoding_failed',
@@ -112,49 +112,49 @@ class ASR_AI_Analysis_Repository
         // Build the database record using existing columns.
         $record = array(
             'product_id' =>
-                $response['product_id'],
+            $response['product_id'],
 
             'analysis_version' =>
-                $response['response_version'],
+            $response['response_version'],
 
             'analysis_type' =>
-                'ai',
+            'ai',
 
             'ai_request_id' =>
-                $response['request_id'],
+            $response['request_id'],
 
             'status' =>
-                'completed',
+            'completed',
 
             'overall_score' =>
-                $response['score'],
+            $response['score'],
 
             'ai_provider' =>
-                $response['provider'],
+            $response['provider'],
 
             'ai_model' =>
-                $response['model'],
+            $response['model'],
 
             'ai_status' =>
-                'completed',
+            'completed',
 
             'prompt_version' =>
-                null,
+            null,
 
             'analysis_metadata' =>
-                $metadata_json,
+            $metadata_json,
 
             'product_data_snapshot' =>
-                $snapshot,
+            $snapshot,
 
             'analysis_started_at' =>
-                $response['analysis_started_at'],
+            $response['analysis_started_at'],
 
             'analysis_completed_at' =>
-                $response['analysis_completed_at'],
+            $response['analysis_completed_at'],
 
             'created_at' =>
-                current_time('mysql', true),
+            current_time('mysql', true),
         );
 
         // Check whether this request has already been saved.
@@ -205,7 +205,6 @@ class ASR_AI_Analysis_Repository
 
             $analysis_id =
                 (int) $this->wpdb->insert_id;
-
         } finally {
 
             $this->wpdb->suppress_errors(
@@ -343,6 +342,467 @@ class ASR_AI_Analysis_Repository
         return $this->process_query_result($row);
     }
 
+
+    /**
+     * Retrieve latest completed AI analysis summaries
+     * for a batch of WooCommerce products.
+     *
+     * @param array $product_ids WooCommerce product IDs.
+     * @return array|WP_Error
+     */
+    public function get_latest_analyses_for_products(
+        array $product_ids
+    ) {
+        // Return an empty result when no products are supplied.
+        if (empty($product_ids)) {
+            return array();
+        }
+
+        // Limit batch size to protect database performance.
+        if (count($product_ids) > 100) {
+            return $this->error(
+                'batch_limit_exceeded',
+                'Too many products requested.'
+            );
+        }
+
+        // Validate every supplied product identifier.
+        foreach ($product_ids as $product_id) {
+
+            if (
+                ! is_int($product_id) ||
+                $product_id <= 0
+            ) {
+                return $this->error(
+                    'invalid_product_id',
+                    'Invalid product identifier.'
+                );
+            }
+        }
+
+        $product_ids = array_values(
+            array_unique($product_ids)
+        );
+
+        // Generate safe SQL placeholders.
+        $placeholders = implode(
+            ', ',
+            array_fill(
+                0,
+                count($product_ids),
+                '%d'
+            )
+        );
+
+        // Select only the latest completed AI analysis per product.
+        $sql = "
+        SELECT
+            a.analysis_id,
+            a.product_id,
+            a.overall_score,
+            a.ai_provider,
+            a.ai_model,
+            a.analysis_completed_at
+        FROM `{$this->table_name}` AS a
+        WHERE a.product_id IN ({$placeholders})
+        AND a.analysis_type = 'ai'
+        AND a.status = 'completed'
+        AND a.ai_status = 'completed'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM `{$this->table_name}` AS newer
+            WHERE newer.product_id = a.product_id
+            AND newer.analysis_type = 'ai'
+            AND newer.status = 'completed'
+            AND newer.ai_status = 'completed'
+            AND (
+                newer.analysis_completed_at >
+                    a.analysis_completed_at
+                OR (
+                    newer.analysis_completed_at =
+                        a.analysis_completed_at
+                    AND newer.analysis_id > a.analysis_id
+                )
+            )
+        )
+        ORDER BY a.product_id ASC
+    ";
+
+        $rows = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                $sql,
+                $product_ids
+            ),
+            ARRAY_A
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            ! is_array($rows)
+        ) {
+            return $this->error(
+                'batch_query_failed',
+                'Unable to retrieve product AI scores.'
+            );
+        }
+
+        $analyses = array();
+
+        // Index results using WooCommerce product IDs.
+        foreach ($rows as $row) {
+
+            $summary = $this->prepare_analysis_summary($row);
+
+            if (is_wp_error($summary)) {
+                return $summary;
+            }
+
+            $analyses[$summary['product_id']] = $summary;
+        }
+
+        return $analyses;
+    }
+
+    /**
+     * Retrieve paginated AI analysis history for a product.
+     *
+     * @return array|WP_Error
+     */
+    public function get_analysis_history(
+        int $product_id,
+        int $page = 1,
+        int $limit = 10
+    ) {
+        // Validate pagination parameters.
+        if (
+            $product_id <= 0 ||
+            $page < 1 ||
+            $page > 100000 ||
+            $limit < 1 ||
+            $limit > 50
+        ) {
+            return $this->error(
+                'invalid_history_parameters',
+                'Invalid analysis history parameters.'
+            );
+        }
+
+        // Count completed AI analyses for the product.
+        $total = $this->wpdb->get_var(
+            $this->wpdb->prepare(
+                "SELECT COUNT(*)
+             FROM `{$this->table_name}`
+             WHERE product_id = %d
+             AND analysis_type = 'ai'
+             AND status = 'completed'
+             AND ai_status = 'completed'",
+                $product_id
+            )
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            null === $total
+        ) {
+            return $this->error(
+                'history_count_failed',
+                'Unable to count AI analysis records.'
+            );
+        }
+
+        $total = (int) $total;
+
+        $total_pages = (int) ceil($total / $limit);
+
+        $offset = ($page - 1) * $limit;
+
+        // Retrieve lightweight history records.
+        $rows = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT
+                analysis_id,
+                product_id,
+                overall_score,
+                ai_provider,
+                ai_model,
+                analysis_completed_at
+             FROM `{$this->table_name}`
+             WHERE product_id = %d
+             AND analysis_type = 'ai'
+             AND status = 'completed'
+             AND ai_status = 'completed'
+             ORDER BY analysis_completed_at DESC,
+                      analysis_id DESC
+             LIMIT %d OFFSET %d",
+                $product_id,
+                $limit,
+                $offset
+            ),
+            ARRAY_A
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            ! is_array($rows)
+        ) {
+            return $this->error(
+                'history_query_failed',
+                'Unable to retrieve AI analysis history.'
+            );
+        }
+
+        $history = array();
+
+        foreach ($rows as $row) {
+
+            $summary = $this->prepare_analysis_summary($row);
+
+            if (is_wp_error($summary)) {
+                return $summary;
+            }
+
+            $history[] = $summary;
+        }
+
+        return array(
+            'product_id' => $product_id,
+            'history' => $history,
+            'pagination' => array(
+                'current_page' => $page,
+                'per_page' => $limit,
+                'total_records' => $total,
+                'total_pages' => $total_pages,
+            ),
+        );
+    }
+
+    /**
+     * Calculate AI analysis statistics for eligible products.
+     *
+     * @return array|WP_Error
+     */
+    public function get_dashboard_statistics()
+    {
+        // Count current eligible WooCommerce products.
+        $eligible_products = $this->wpdb->get_var(
+            "SELECT COUNT(*)
+         FROM `{$this->wpdb->posts}` AS p
+         WHERE p.post_type = 'product'
+         AND p.post_status = 'publish'
+         AND p.post_password = ''
+         AND NOT (
+             EXISTS (
+                 SELECT 1
+                 FROM `{$this->wpdb->term_relationships}` AS tr
+                 INNER JOIN `{$this->wpdb->term_taxonomy}` AS tt
+                     ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 INNER JOIN `{$this->wpdb->terms}` AS t
+                     ON t.term_id = tt.term_id
+                 WHERE tr.object_id = p.ID
+                 AND tt.taxonomy = 'product_visibility'
+                 AND t.slug = 'exclude-from-catalog'
+             )
+             AND EXISTS (
+                 SELECT 1
+                 FROM `{$this->wpdb->term_relationships}` AS tr
+                 INNER JOIN `{$this->wpdb->term_taxonomy}` AS tt
+                     ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 INNER JOIN `{$this->wpdb->terms}` AS t
+                     ON t.term_id = tt.term_id
+                 WHERE tr.object_id = p.ID
+                 AND tt.taxonomy = 'product_visibility'
+                 AND t.slug = 'exclude-from-search'
+             )
+         )"
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            null === $eligible_products
+        ) {
+            return $this->error(
+                'eligible_count_failed',
+                'Unable to count eligible products.'
+            );
+        }
+
+        // Calculate statistics using the latest analysis per product.
+        $statistics = $this->wpdb->get_row(
+            "SELECT
+            COUNT(*) AS analyzed_products,
+            AVG(a.overall_score) AS average_score
+         FROM `{$this->table_name}` AS a
+         INNER JOIN `{$this->wpdb->posts}` AS p
+            ON p.ID = a.product_id
+         WHERE a.analysis_type = 'ai'
+         AND a.status = 'completed'
+         AND a.ai_status = 'completed'
+         AND p.post_type = 'product'
+         AND p.post_status = 'publish'
+         AND p.post_password = ''
+         AND NOT (
+             EXISTS (
+                 SELECT 1
+                 FROM `{$this->wpdb->term_relationships}` AS tr
+                 INNER JOIN `{$this->wpdb->term_taxonomy}` AS tt
+                     ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 INNER JOIN `{$this->wpdb->terms}` AS t
+                     ON t.term_id = tt.term_id
+                 WHERE tr.object_id = p.ID
+                 AND tt.taxonomy = 'product_visibility'
+                 AND t.slug = 'exclude-from-catalog'
+             )
+             AND EXISTS (
+                 SELECT 1
+                 FROM `{$this->wpdb->term_relationships}` AS tr
+                 INNER JOIN `{$this->wpdb->term_taxonomy}` AS tt
+                     ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 INNER JOIN `{$this->wpdb->terms}` AS t
+                     ON t.term_id = tt.term_id
+                 WHERE tr.object_id = p.ID
+                 AND tt.taxonomy = 'product_visibility'
+                 AND t.slug = 'exclude-from-search'
+             )
+         )
+         AND NOT EXISTS (
+             SELECT 1
+             FROM `{$this->table_name}` AS newer
+             WHERE newer.product_id = a.product_id
+             AND newer.analysis_type = 'ai'
+             AND newer.status = 'completed'
+             AND newer.ai_status = 'completed'
+             AND (
+                 newer.analysis_completed_at >
+                    a.analysis_completed_at
+                 OR (
+                     newer.analysis_completed_at =
+                        a.analysis_completed_at
+                     AND newer.analysis_id > a.analysis_id
+                 )
+             )
+         )",
+            ARRAY_A
+        );
+
+        if (
+            '' !== $this->wpdb->last_error ||
+            ! is_array($statistics)
+        ) {
+            return $this->error(
+                'statistics_query_failed',
+                'Unable to retrieve AI dashboard statistics.'
+            );
+        }
+
+        $eligible_products = (int) $eligible_products;
+
+        $analyzed_products =
+            (int) $statistics['analyzed_products'];
+
+        $average_score =
+            null === $statistics['average_score']
+            ? null
+            : round(
+                (float) $statistics['average_score'],
+                2
+            );
+
+        return array(
+            'eligible_products' => $eligible_products,
+
+            'analyzed_products' => $analyzed_products,
+
+            'pending_products' => max(
+                0,
+                $eligible_products - $analyzed_products
+            ),
+
+            'average_score' => $average_score,
+        );
+    }
+
+    /**
+     * Prepare a lightweight AI analysis summary.
+     *
+     * @return array|WP_Error
+     */
+    private function prepare_analysis_summary(array $row)
+    {
+        $analysis_id =
+            (int) ($row['analysis_id'] ?? 0);
+
+        $product_id =
+            (int) ($row['product_id'] ?? 0);
+
+        $score = $row['overall_score'] ?? null;
+
+        if (
+            $analysis_id <= 0 ||
+            $product_id <= 0 ||
+            ! is_numeric($score) ||
+            ! is_finite((float) $score) ||
+            (float) $score < 0 ||
+            (float) $score > 100 ||
+            floor((float) $score) !== (float) $score
+        ) {
+            return $this->error(
+                'invalid_analysis_summary',
+                'Invalid stored analysis summary.'
+            );
+        }
+
+        $provider = $row['ai_provider'] ?? null;
+
+        $model = $row['ai_model'] ?? null;
+
+        $completed_at =
+            $row['analysis_completed_at'] ?? null;
+
+        if (
+            ! is_string($provider) ||
+            ! preg_match(
+                '/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,49}$/D',
+                $provider
+            ) ||
+            ! is_string($model) ||
+            ! preg_match(
+                '/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,99}$/D',
+                $model
+            ) ||
+            ! is_string($completed_at)
+        ) {
+            return $this->error(
+                'invalid_analysis_summary',
+                'Invalid stored analysis metadata.'
+            );
+        }
+
+        $date = DateTimeImmutable::createFromFormat(
+            '!Y-m-d H:i:s',
+            $completed_at,
+            new DateTimeZone('UTC')
+        );
+
+        if (
+            false === $date ||
+            $date->format('Y-m-d H:i:s') !== $completed_at
+        ) {
+            return $this->error(
+                'invalid_analysis_summary',
+                'Invalid stored analysis timestamp.'
+            );
+        }
+
+        return array(
+            'analysis_id' => $analysis_id,
+            'product_id' => $product_id,
+            'score' => (int) $score,
+            'provider' => $provider,
+            'model' => $model,
+            'analysis_completed_at' => $completed_at,
+        );
+    }
+
     /**
      * Validate the persistence-ready response contract.
      */
@@ -355,7 +815,7 @@ class ASR_AI_Analysis_Repository
         if (
             ! is_array($response) ||
             self::RESPONSE_VERSION !==
-                ($response['response_version'] ?? null) ||
+            ($response['response_version'] ?? null) ||
             ! is_int($response['product_id'] ?? null) ||
             $response['product_id'] <= 0
         ) {
@@ -370,48 +830,48 @@ class ASR_AI_Analysis_Repository
             'success' => true,
 
             'analysis_type' =>
-                $response['analysis_type'] ?? null,
+            $response['analysis_type'] ?? null,
 
             'product_id' =>
-                $response['product_id'],
+            $response['product_id'],
 
             'request_id' =>
-                $response['request_id'] ?? null,
+            $response['request_id'] ?? null,
 
             'request_status' =>
-                $response['request_status'] ?? null,
+            $response['request_status'] ?? null,
 
             'provider' =>
-                $response['provider'] ?? null,
+            $response['provider'] ?? null,
 
             'model' =>
-                $response['model'] ?? null,
+            $response['model'] ?? null,
 
             'data' => array(
                 'score' =>
-                    $response['score'] ?? null,
+                $response['score'] ?? null,
 
                 'summary' =>
-                    $response['summary'] ?? null,
+                $response['summary'] ?? null,
 
                 'issues' =>
-                    $response['issues'] ?? null,
+                $response['issues'] ?? null,
 
                 'missing_information' =>
-                    $response['missing_information'] ?? null,
+                $response['missing_information'] ?? null,
             ),
 
             'usage' =>
-                $response['usage'] ?? null,
+            $response['usage'] ?? null,
 
             'metadata' =>
-                $response['metadata'] ?? null,
+            $response['metadata'] ?? null,
 
             'analysis_started_at' =>
-                $response['analysis_started_at'] ?? null,
+            $response['analysis_started_at'] ?? null,
 
             'analysis_completed_at' =>
-                $response['analysis_completed_at'] ?? null,
+            $response['analysis_completed_at'] ?? null,
         );
 
         $validated = $this->response_handler->prepare(
@@ -568,7 +1028,7 @@ class ASR_AI_Analysis_Repository
                 if (
                     ! is_numeric($existing[$field]) ||
                     (float) $existing[$field] !==
-                        (float) $value
+                    (float) $value
                 ) {
                     return $this->error(
                         'request_conflict',
@@ -665,7 +1125,6 @@ class ASR_AI_Analysis_Repository
                 64,
                 JSON_THROW_ON_ERROR
             );
-
         } catch (Throwable $exception) {
 
             return $this->error(
@@ -700,7 +1159,7 @@ class ASR_AI_Analysis_Repository
             (float) $score > 100 ||
             floor((float) $score) !== (float) $score ||
             ($metadata['response_version'] ?? null) !==
-                ($row['analysis_version'] ?? null)
+            ($row['analysis_version'] ?? null)
         ) {
             return $this->error(
                 'invalid_stored_record',
@@ -711,55 +1170,55 @@ class ASR_AI_Analysis_Repository
         // Reconstruct the standardized response contract.
         $response = array(
             'response_version' =>
-                $metadata['response_version'],
+            $metadata['response_version'],
 
             'analysis_type' =>
-                'ai',
+            'ai',
 
             'product_id' =>
-                $product_id,
+            $product_id,
 
             'request_id' =>
-                $row['ai_request_id'],
+            $row['ai_request_id'],
 
             'request_status' =>
-                'completed',
+            'completed',
 
             'provider' =>
-                $row['ai_provider'] ?? null,
+            $row['ai_provider'] ?? null,
 
             'model' =>
-                $row['ai_model'] ?? null,
+            $row['ai_model'] ?? null,
 
             'score' =>
-                (int) $score,
+            (int) $score,
 
             'summary' =>
-                $metadata['summary'] ?? null,
+            $metadata['summary'] ?? null,
 
             'issues' =>
-                $metadata['issues'] ?? null,
+            $metadata['issues'] ?? null,
 
             'total_issues' =>
-                $metadata['total_issues'] ?? null,
+            $metadata['total_issues'] ?? null,
 
             'missing_information' =>
-                $metadata['missing_information'] ?? null,
+            $metadata['missing_information'] ?? null,
 
             'total_missing_information' =>
-                $metadata['total_missing_information'] ?? null,
+            $metadata['total_missing_information'] ?? null,
 
             'usage' =>
-                $metadata['usage'] ?? null,
+            $metadata['usage'] ?? null,
 
             'metadata' =>
-                $metadata['metadata'] ?? null,
+            $metadata['metadata'] ?? null,
 
             'analysis_started_at' =>
-                $row['analysis_started_at'] ?? null,
+            $row['analysis_started_at'] ?? null,
 
             'analysis_completed_at' =>
-                $row['analysis_completed_at'] ?? null,
+            $row['analysis_completed_at'] ?? null,
         );
 
         $validated = $this->validate_response($response);

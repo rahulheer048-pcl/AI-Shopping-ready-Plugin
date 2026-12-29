@@ -1,135 +1,1007 @@
 
+/**
+ * AI Shopping Ready Admin Dashboard.
+ *
+ * Includes dashboard layout, product table,
+ * AI analysis panel and responsive styles.
+ */
+
+/* ========================================
+   1. Dashboard Variables and Base Styles
+   ======================================== */
+
 .asr-dashboard {
-    margin-top: 25px;
+    --asr-primary: #2271b1;
+    --asr-primary-hover: #135e96;
+    --asr-background: #ffffff;
+    --asr-surface: #f6f7f7;
+    --asr-border: #dcdcde;
+    --asr-text: #1d2327;
+    --asr-muted: #646970;
+    --asr-success: #008a20;
+    --asr-success-bg: #edfaef;
+    --asr-warning: #996800;
+    --asr-warning-bg: #fcf5e5;
+    --asr-danger: #b32d2e;
+    --asr-radius: 8px;
+
+    margin: 25px 20px 25px 0;
+    color: var(--asr-text);
 }
+
+.asr-dashboard *,
+.asr-dashboard *::before,
+.asr-dashboard *::after {
+    box-sizing: border-box;
+}
+
+/* Ensure hidden elements remain hidden. */
+
+.asr-dashboard [hidden] {
+    display: none !important;
+}
+
+.asr-dashboard button,
+.asr-dashboard input,
+.asr-dashboard select {
+    font-family: inherit;
+}
+
+/* ========================================
+   2. Dashboard Header
+   ======================================== */
 
 .asr-dashboard-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 30px;
-}
-
-.asr-dashboard-header h1 {
-    font-size: 28px;
-    font-weight: 600;
-    margin-bottom: 8px;
-}
-
-.asr-dashboard-header p {
-    color: #646970;
-    font-size: 14px;
-}
-
-.asr-version {
-    background: #e8f0fe;
-    color: #1d4ed8;
-    padding: 7px 12px;
-    border-radius: 5px;
-    font-size: 12px;
-}
-
-.asr-dashboard-cards {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
     margin-bottom: 30px;
 }
 
+.asr-dashboard-header h1 {
+    margin: 0 0 8px;
+    padding: 0;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.asr-dashboard-header p {
+    margin: 0;
+    color: var(--asr-muted);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.asr-version {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border: 1px solid #c5d9ed;
+    border-radius: 20px;
+    background: #edf5fc;
+    color: var(--asr-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ========================================
+   3. Dashboard Statistics Cards
+   ======================================== */
+
+.asr-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    margin-bottom: 25px;
+}
+
 .asr-card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    min-width: 0;
     padding: 22px;
+    border: 1px solid var(--asr-border);
+    border-radius: var(--asr-radius);
+    background: var(--asr-background);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .asr-card h3 {
-    font-size: 15px;
     margin: 0 0 15px;
+    color: var(--asr-muted);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
 }
 
 .asr-card-value {
+    margin-bottom: 10px;
+    color: var(--asr-primary);
     font-size: 30px;
     font-weight: 600;
-    margin: 0 0 10px;
-    color: #1d4ed8;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
 }
 
-.asr-card span {
+.asr-card p {
+    margin: 0;
+    color: var(--asr-muted);
     font-size: 12px;
-    color: #646970;
+    line-height: 1.6;
 }
 
-.asr-dashboard-section {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+/* ========================================
+   4. Dashboard Sections
+   ======================================== */
+
+.asr-section {
+    min-width: 0;
+    margin-bottom: 25px;
     padding: 22px;
+    border: 1px solid var(--asr-border);
+    border-radius: var(--asr-radius);
+    background: var(--asr-background);
 }
 
-.asr-dashboard-section h2 {
-    margin-top: 0;
+.asr-section h2 {
+    margin: 0 0 20px;
     font-size: 18px;
+    font-weight: 600;
 }
 
-@media screen and (max-width: 782px) {
-
-    .asr-dashboard-cards {
-        grid-template-columns: 1fr;
-    }
-
-    .asr-dashboard-header {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 10px;
-    }
-
+.asr-section p {
+    line-height: 1.6;
 }
-.asr-products-table-wrapper {
-    margin-top: 20px;
+
+.asr-dashboard-notice {
+    margin: 0 0 20px;
+}
+
+.asr-dashboard .notice.inline {
+    margin: 0 0 20px;
+}
+
+/* ========================================
+   5. Product Search and Filters
+   ======================================== */
+
+.asr-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.asr-filters input[type="search"] {
+    flex: 1 1 240px;
+    min-width: 200px;
+    max-width: 360px;
+    min-height: 34px;
+}
+
+.asr-filters select {
+    min-width: 150px;
+    max-width: 220px;
+    min-height: 34px;
+}
+
+.asr-filters .button {
+    min-height: 34px;
+}
+
+.asr-product-count {
+    margin: 10px 0 15px;
+    color: var(--asr-muted);
+    font-size: 13px;
+}
+
+/* ========================================
+   6. Product Table
+   ======================================== */
+
+.asr-table-wrapper {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
 }
 
 .asr-products-table {
     width: 100%;
-    border-spacing: 0;
+    min-width: 850px;
+    border-collapse: collapse;
 }
 
-.asr-products-table td,
 .asr-products-table th {
+    padding: 14px 12px;
+    background: var(--asr-surface);
+    color: var(--asr-text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.asr-products-table td {
+    padding: 14px 12px;
+    vertical-align: middle;
+    line-height: 1.5;
+}
+
+.asr-products-table tbody tr:hover {
+    background: #f0f6fc;
+}
+
+.asr-products-table td:nth-child(2) {
+    min-width: 150px;
+    max-width: 260px;
+    overflow-wrap: anywhere;
+}
+
+.asr-product-image {
+    display: block;
+    width: 50px;
+    height: 50px;
+    padding: 3px;
+    border: 1px solid var(--asr-border);
+    border-radius: 6px;
+    background: #ffffff;
+    object-fit: contain;
+}
+
+.asr-products-table .dashicons-format-image {
+    width: 50px;
+    height: 50px;
+    border-radius: 6px;
+    background: var(--asr-surface);
+    color: var(--asr-muted);
+    font-size: 24px;
+    line-height: 50px;
+    text-align: center;
+}
+
+/* ========================================
+   7. AI Score Indicators
+   ======================================== */
+
+.asr-ai-score-cell {
+    min-width: 110px;
+}
+
+.asr-ai-score-value {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--asr-text);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.asr-ai-score-progress,
+#asr-ai-result-progress {
+    display: block;
+    width: 100%;
+    height: 7px;
+    overflow: hidden;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    border-radius: 10px;
+    background: #e5e7eb;
+    color: var(--asr-primary);
+}
+
+.asr-ai-score-progress::-webkit-progress-bar,
+#asr-ai-result-progress::-webkit-progress-bar {
+    border-radius: 10px;
+    background: #e5e7eb;
+}
+
+.asr-ai-score-progress::-webkit-progress-value,
+#asr-ai-result-progress::-webkit-progress-value {
+    border-radius: 10px;
+    background: var(--asr-primary);
+}
+
+.asr-ai-score-progress::-moz-progress-bar,
+#asr-ai-result-progress::-moz-progress-bar {
+    border-radius: 10px;
+    background: var(--asr-primary);
+}
+
+/* ========================================
+   8. AI Status Indicators
+   ======================================== */
+
+.asr-ai-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 20px;
+    background: #f0f0f1;
+    color: #50575e;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.asr-ai-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.asr-ai-status[data-status="completed"] {
+    background: var(--asr-success-bg);
+    color: var(--asr-success);
+}
+
+.asr-ai-status[data-status="not_analyzed"] {
+    background: #f0f0f1;
+    color: #50575e;
+}
+
+.asr-ai-status[data-status="unavailable"] {
+    background: var(--asr-warning-bg);
+    color: var(--asr-warning);
+}
+
+/* ========================================
+   9. Product Action Buttons
+   ======================================== */
+
+.asr-product-actions {
+    min-width: 190px;
+}
+
+.asr-product-actions .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 3px 4px 3px 0;
+    min-height: 30px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.asr-dashboard .button:disabled {
+    cursor: not-allowed;
+}
+
+/* Accessible keyboard focus indicators. */
+
+.asr-dashboard .button:focus-visible,
+.asr-dashboard input:focus-visible,
+.asr-dashboard select:focus-visible,
+.asr-dashboard summary:focus-visible {
+    outline: 2px solid var(--asr-primary);
+    outline-offset: 3px;
+}
+
+/* ========================================
+   10. Pagination
+   ======================================== */
+
+.asr-pagination {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.asr-pagination span {
+    color: var(--asr-muted);
+    font-size: 13px;
+}
+
+/* ========================================
+   11. AI Analysis Modal
+   ======================================== */
+
+body.asr-ai-panel-open {
+    overflow: hidden;
+}
+
+.asr-ai-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 100100;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 40px 20px;
+}
+
+.asr-ai-panel-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.58);
+}
+
+.asr-ai-panel-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 850px;
+    max-height: calc(100vh - 80px);
+    max-height: calc(100dvh - 80px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--asr-border);
+    border-radius: 12px;
+    background: var(--asr-background);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
+}
+
+.asr-ai-panel-content:focus {
+    outline: none;
+}
+
+/* ========================================
+   12. AI Panel Header
+   ======================================== */
+
+.asr-ai-panel-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-shrink: 0;
+    gap: 20px;
+    padding: 22px 25px;
+    border-bottom: 1px solid var(--asr-border);
+    border-radius: 12px 12px 0 0;
+    background: var(--asr-background);
+}
+
+.asr-ai-panel-header > div {
+    min-width: 0;
+}
+
+.asr-ai-panel-header h2 {
+    margin: 0 0 6px;
+    color: var(--asr-text);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+#asr-ai-panel-product-name {
+    margin: 0;
+    color: var(--asr-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.asr-ai-panel-close {
+    display: inline-flex !important;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0 !important;
+}
+
+/* ========================================
+   13. Loading and Error States
+   ======================================== */
+
+.asr-ai-panel-loading {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 15px;
+    min-height: 240px;
+    padding: 35px 25px;
+    text-align: center;
+}
+
+.asr-ai-panel-loading .spinner {
+    float: none;
+    display: block;
+    margin: 0;
+    visibility: visible;
+}
+
+.asr-ai-panel-loading p {
+    margin: 0;
+    color: var(--asr-muted);
+    font-size: 14px;
+}
+
+#asr-ai-panel-error {
+    flex-shrink: 0;
+    margin: 25px;
+    padding: 10px 15px;
+}
+
+#asr-ai-error-message {
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+/* ========================================
+   14. AI Analysis Result Overview
+   ======================================== */
+
+.asr-ai-panel-result {
+    flex-shrink: 0;
+    padding: 25px;
+}
+
+.asr-ai-result-overview {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr)
+        minmax(0, 2fr);
+    align-items: center;
+    gap: 25px;
+    margin-bottom: 25px;
+    padding: 22px;
+    border: 1px solid var(--asr-border);
+    border-radius: var(--asr-radius);
+    background: var(--asr-surface);
+}
+
+.asr-ai-result-score {
+    min-width: 0;
+    padding: 10px;
+    text-align: center;
+}
+
+#asr-ai-result-score {
+    color: var(--asr-primary);
+    font-size: 48px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.asr-ai-score-maximum {
+    color: var(--asr-muted);
+    font-size: 17px;
+}
+
+#asr-ai-result-progress {
+    height: 9px;
+    margin: 15px 0 10px;
+}
+
+.asr-ai-result-score p {
+    margin: 0;
+    color: var(--asr-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.asr-ai-result-provider {
+    min-width: 0;
+    padding-left: 25px;
+    border-left: 1px solid var(--asr-border);
+}
+
+.asr-ai-result-provider dl {
+    margin: 0;
+}
+
+.asr-ai-result-provider dt {
+    margin: 0 0 4px;
+    color: var(--asr-muted);
+    font-size: 12px;
+}
+
+.asr-ai-result-provider dd {
+    margin: 0 0 14px;
+    color: var(--asr-text);
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.asr-ai-result-provider dd:last-child {
+    margin-bottom: 0;
+}
+
+/* ========================================
+   15. Analysis Result Sections
+   ======================================== */
+
+.asr-ai-result-section {
+    margin-top: 22px;
+    padding-top: 20px;
+    border-top: 1px solid var(--asr-border);
+}
+
+.asr-ai-result-section h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+    color: var(--asr-text);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.asr-ai-result-section p {
+    margin: 0;
+    color: #3c434a;
+    font-size: 14px;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+
+.asr-ai-item-count {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 23px;
+    padding: 3px 7px;
+    border-radius: 20px;
+    background: #f0f0f1;
+    color: #50575e;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* ========================================
+   16. Issues and Missing Information
+   ======================================== */
+
+#asr-ai-result-issues,
+#asr-ai-result-missing {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#asr-ai-result-issues li,
+#asr-ai-result-missing li {
+    position: relative;
+    margin: 0;
+    padding: 12px 15px 12px 34px;
+    border: 1px solid var(--asr-border);
+    border-radius: 6px;
+    background: var(--asr-surface);
+    color: #3c434a;
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+#asr-ai-result-issues li::before,
+#asr-ai-result-missing li::before {
+    position: absolute;
+    top: 18px;
+    left: 15px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    content: "";
+}
+
+#asr-ai-result-issues li::before {
+    background: var(--asr-warning);
+}
+
+#asr-ai-result-missing li::before {
+    background: var(--asr-primary);
+}
+
+#asr-ai-no-issues,
+#asr-ai-no-missing {
+    padding: 12px;
+    border-radius: 6px;
+    background: var(--asr-surface);
+}
+
+/* ========================================
+   17. AI Token Usage
+   ======================================== */
+
+.asr-ai-usage-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.asr-ai-usage-item {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--asr-border);
+    border-radius: var(--asr-radius);
+    background: var(--asr-surface);
+}
+
+.asr-ai-usage-item span {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--asr-muted);
+    font-size: 12px;
+}
+
+.asr-ai-usage-item strong {
+    display: block;
+    color: var(--asr-text);
+    font-size: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ========================================
+   18. Technical Details
+   ======================================== */
+
+.asr-ai-result-section details {
+    padding: 14px;
+    border: 1px solid var(--asr-border);
+    border-radius: 6px;
+}
+
+.asr-ai-result-section summary {
+    color: var(--asr-primary);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.asr-ai-technical-details {
+    margin: 15px 0 0;
+}
+
+.asr-ai-technical-details dt {
+    margin-bottom: 5px;
+    color: var(--asr-muted);
+    font-size: 12px;
+}
+
+.asr-ai-technical-details dd {
+    margin: 0 0 12px;
+    font-family: monospace;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.asr-ai-technical-details dd:last-child {
+    margin-bottom: 0;
+}
+
+/* ========================================
+   19. AI Analysis History
+   ======================================== */
+
+.asr-ai-panel-history {
+    flex-shrink: 0;
+    padding: 25px;
+}
+
+.asr-ai-panel-history h3 {
+    margin: 0 0 20px;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+#asr-ai-history-table {
+    min-width: 460px;
+}
+
+#asr-ai-history-table th {
+    padding: 12px;
+    background: var(--asr-surface);
+    font-weight: 600;
+}
+
+#asr-ai-history-table td {
     padding: 12px;
     vertical-align: middle;
 }
 
-.asr-products-table img {
-    display: block;
-    width: 50px;
-    height: 50px;
-    object-fit: contain;
-    border-radius: 4px;
+#asr-ai-history-empty {
+    margin: 0;
+    padding: 20px;
+    border-radius: var(--asr-radius);
+    background: var(--asr-surface);
+    color: var(--asr-muted);
+    text-align: center;
 }
 
-.asr-pagination {
+/* ========================================
+   20. AI Panel Footer
+   ======================================== */
+
+.asr-ai-panel-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
     display: flex;
-    align-items: center;
     justify-content: flex-end;
-    gap: 15px;
-    margin-top: 20px;
-}
-
-.asr-product-filters {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    flex-wrap: wrap;
+    flex-shrink: 0;
     gap: 10px;
-    margin: 20px 0;
+    padding: 18px 25px;
+    border-top: 1px solid var(--asr-border);
+    background: var(--asr-background);
 }
 
-.asr-product-filters input[type="search"] {
-    min-width: 240px;
+.asr-ai-panel-footer .button {
+    min-height: 34px;
 }
 
-.asr-product-filters select {
-    min-width: 160px;
-    max-width: 220px;
+/* ========================================
+   21. Tablet and Small Desktop Layout
+   ======================================== */
+
+@media screen and (max-width: 1200px) {
+
+    .asr-cards {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+
+    .asr-card {
+        padding: 18px;
+    }
+
+    .asr-card-value {
+        font-size: 27px;
+    }
+}
+
+/* ========================================
+   22. Mobile and WordPress Admin Layout
+   ======================================== */
+
+@media screen and (max-width: 782px) {
+
+    .asr-dashboard {
+        margin: 15px 10px 15px 0;
+    }
+
+    .asr-dashboard-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .asr-dashboard-header h1 {
+        font-size: 24px;
+    }
+
+    .asr-cards {
+        gap: 12px;
+    }
+
+    .asr-section {
+        padding: 15px;
+    }
+
+    .asr-filters {
+        align-items: stretch;
+    }
+
+    .asr-filters input[type="search"],
+    .asr-filters select {
+        flex: 1 1 100%;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+    }
+
+    .asr-filters .button {
+        flex: 1 1 auto;
+        text-align: center;
+    }
+
+    .asr-ai-panel {
+        padding: 15px 10px;
+    }
+
+    .asr-ai-panel-content {
+        max-height: calc(100vh - 30px);
+        max-height: calc(100dvh - 30px);
+        border-radius: 8px;
+    }
+
+    .asr-ai-panel-header {
+        padding: 16px;
+    }
+
+    .asr-ai-panel-header h2 {
+        font-size: 18px;
+    }
+
+    .asr-ai-panel-result,
+    .asr-ai-panel-history {
+        padding: 16px;
+    }
+
+    .asr-ai-result-overview {
+        gap: 15px;
+        padding: 15px;
+    }
+
+    .asr-ai-result-provider {
+        padding-left: 15px;
+    }
+
+    .asr-ai-panel-footer {
+        padding: 15px;
+    }
+
+    #asr-ai-panel-error {
+        margin: 16px;
+    }
+}
+
+/* ========================================
+   23. Small Mobile Layout
+   ======================================== */
+
+@media screen and (max-width: 480px) {
+
+    .asr-cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .asr-ai-result-overview {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .asr-ai-result-provider {
+        padding: 15px 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--asr-border);
+    }
+
+    .asr-ai-usage-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .asr-ai-panel-footer {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .asr-ai-panel-footer .button {
+        width: 100%;
+        text-align: center;
+    }
+
+    .asr-pagination {
+        justify-content: center;
+    }
+}
+
+/* ========================================
+   24. Reduced Motion Accessibility
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .asr-dashboard *,
+    .asr-dashboard *::before,
+    .asr-dashboard *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

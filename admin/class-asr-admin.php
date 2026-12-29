@@ -1,7 +1,8 @@
+
 <?php
 
 /**
- * Handles all admin-related functionality.
+ * Handles the AI Shopping Ready admin dashboard.
  *
  * @package AI_Shopping_Ready
  */
@@ -12,41 +13,37 @@ if (! defined('ABSPATH')) {
 
 class ASR_Admin
 {
-
     private $dashboard_page_hook;
 
-    /**
-     * Product repository.
-     *
-     * @var ASR_Product_Repository
-     */
     private $product_repository;
 
-    /**
-     * Product data extractor.
-     *
-     * @var ASR_Product_Data
-     */
     private $product_data;
 
+    private $ai_repository;
+
     /**
-     * Constructor.
+     * Initialize admin controller dependencies.
      */
-    public function __construct($product_repository, $product_data)
-    {
+    public function __construct(
+        $product_repository,
+        $product_data
+    ) {
         $this->product_repository = $product_repository;
-        $this->product_data       = $product_data;
+
+        $this->product_data = $product_data;
+
+        $this->ai_repository =
+            new ASR_AI_Analysis_Repository();
     }
 
     /**
-     * Register the admin menu.
+     * Register the plugin admin menu.
      */
     public function add_plugin_admin_menu()
     {
-
         $this->dashboard_page_hook = add_menu_page(
-            __('AI Shopping Ready', 'ai-shopping-ready'),
-            __('AI Shopping Ready', 'ai-shopping-ready'),
+            'AI Shopping Ready',
+            'AI Shopping Ready',
             'manage_options',
             'ai-shopping-ready',
             array($this, 'display_dashboard'),
@@ -56,12 +53,11 @@ class ASR_Admin
     }
 
     /**
-     * Load admin CSS.
+     * Load dashboard-specific styles.
      */
-    public function enqueue_styles($hook_suffix)
+    public function enqueue_styles($hook)
     {
-
-        if ($this->dashboard_page_hook !== $hook_suffix) {
+        if ($hook !== $this->dashboard_page_hook) {
             return;
         }
 
@@ -74,12 +70,11 @@ class ASR_Admin
     }
 
     /**
-     * Load admin JavaScript.
+     * Load dashboard scripts and secure AJAX configuration.
      */
-    public function enqueue_scripts($hook_suffix)
+    public function enqueue_scripts($hook)
     {
-
-        if ($this->dashboard_page_hook !== $hook_suffix) {
+        if ($hook !== $this->dashboard_page_hook) {
             return;
         }
 
@@ -90,103 +85,494 @@ class ASR_Admin
             ASR_VERSION,
             true
         );
+
+        // Do not expose AI controls to unauthorized users.
+        if (! $this->can_access_ai()) {
+            return;
+        }
+
+        // Provide only browser-safe configuration.
+        wp_localize_script(
+            'asr-admin',
+            'asrAdmin',
+            array(
+                'ajaxUrl' => admin_url('admin-ajax.php'),
+
+                'nonce' => wp_create_nonce(
+                    ASR_AI_Ajax::NONCE_ACTION
+                ),
+
+                'actions' => array(
+                    'analyze' =>
+                        'asr_analyze_product',
+
+                    'getAnalysis' =>
+                        'asr_get_ai_analysis',
+
+                    'getHistory' =>
+                        'asr_get_ai_history',
+
+                    'getStatistics' =>
+                        'asr_get_ai_statistics',
+                ),
+
+                'messages' => array(
+                    'analyzing' => __(
+                        'Analyzing product...',
+                        'ai-shopping-ready'
+                    ),
+
+                    'loading' => __(
+                        'Loading analysis...',
+                        'ai-shopping-ready'
+                    ),
+
+                    'requestFailed' => __(
+                        'Unable to complete the request.',
+                        'ai-shopping-ready'
+                    ),
+
+                    'analysisSaved' => __(
+                        'AI analysis saved successfully.',
+                        'ai-shopping-ready'
+                    ),
+
+                    'confirmReanalysis' => __(
+                        'Run a new AI analysis for this product?',
+                        'ai-shopping-ready'
+                    ),
+                ),
+            )
+        );
     }
 
     /**
-     * Display the plugin dashboard.
+     * Render the plugin dashboard.
      */
     public function display_dashboard()
     {
-
         if (! current_user_can('manage_options')) {
             return;
         }
 
-        $products       = array();
+        // Initialize existing dashboard variables.
+        $products = array();
+
         $total_products = 0;
-        $current_page  = isset($_GET['paged'])
-            ? max(1, absint(wp_unslash($_GET['paged'])))
-            : 1;
-        // Get product search keyword.
-        $search_query = isset($_GET['asr_search'])
-            ? sanitize_text_field(wp_unslash($_GET['asr_search']))
-            : '';
 
-        // Get stock status filter.
-        $stock_status = isset($_GET['asr_stock_status'])
-            ? sanitize_text_field(wp_unslash($_GET['asr_stock_status']))
-            : '';
+        $total_pages = 0;
 
-        // Get product category filter.
-        $category_id = isset($_GET['asr_category'])
-            ? absint($_GET['asr_category'])
-            : 0;
-        $total_pages   = 0;
+        // Initialize AI dashboard variables.
+        $ai_statistics = array(
+            'eligible_products' => null,
+            'analyzed_products' => null,
+            'pending_products' => null,
+            'average_score' => null,
+        );
 
-        // Prepare category filter.
+        $ai_statistics_error = false;
+
+        $ai_results_error = false;
+
+        $latest_analyses = array();
+
+        $can_access_ai = $this->can_access_ai();
+
+        $woocommerce_available =
+            class_exists('WooCommerce') &&
+            function_exists('WC') &&
+            function_exists('wc_get_product');
+
+        // Read and sanitize dashboard filters.
+        $current_page = max(
+            1,
+            $this->get_query_integer('paged', 1)
+        );
+
+        $search = $this->get_query_text('asr_search');
+
+        $stock_status = $this->get_query_text(
+            'asr_stock_status'
+        );
+
+        $category_id = $this->get_query_integer(
+            'asr_category'
+        );
+
+        // Restrict stock status to supported values.
+        $allowed_stock_statuses = array(
+            '',
+            'instock',
+            'outofstock',
+            'onbackorder',
+        );
+
+        if (
+            ! in_array(
+                $stock_status,
+                $allowed_stock_statuses,
+                true
+            )
+        ) {
+            $stock_status = '';
+        }
+
         $category_slugs = array();
 
-        if ($category_id > 0) {
-            $category = get_term($category_id, 'product_cat');
+        // Resolve the selected WooCommerce category.
+        if (
+            $woocommerce_available &&
+            $category_id > 0
+        ) {
+            $category = get_term(
+                $category_id,
+                'product_cat'
+            );
 
-            if ($category && ! is_wp_error($category)) {
+            if ($category instanceof WP_Term) {
+
                 $category_slugs[] = $category->slug;
+
+            } else {
+
+                $category_id = 0;
             }
         }
 
-        if (class_exists('WooCommerce') && function_exists('WC')) {
+        if ($woocommerce_available) {
 
+            // Preserve existing product listing functionality.
             $result = $this->product_repository->get_products(
                 array(
-                    'status'       => array('publish', 'draft', 'pending', 'private'),
-                    'limit'        => 10,
-                    'page'         => $current_page,
-                    'paginate'     => true,
-                    's'            => $search_query,
-                    'stock_status' => $stock_status ? $stock_status : '',
-                    'category'     => $category_slugs,
+                    'status' => array(
+                        'publish',
+                        'draft',
+                        'pending',
+                        'private',
+                    ),
+
+                    'limit' => 10,
+
+                    'page' => $current_page,
+
+                    'paginate' => true,
+
+                    's' => $search,
+
+                    'stock_status' => $stock_status,
+
+                    'category' => $category_slugs,
                 )
             );
 
-            if (! is_wp_error($result) && is_object($result)) {
+            if (
+                ! is_wp_error($result) &&
+                is_object($result)
+            ) {
+                $total_products = absint(
+                    $result->total ?? 0
+                );
 
-                $total_products = isset($result->total)
-                    ? absint($result->total)
-                    : 0;
+                $total_pages = absint(
+                    $result->max_num_pages ?? 0
+                );
 
-                $total_pages = isset($result->max_num_pages)
-                    ? absint($result->max_num_pages)
-                    : 0;
+                foreach (
+                    ($result->products ?? array())
+                    as $product
+                ) {
+                    if (! $product instanceof WC_Product) {
+                        continue;
+                    }
 
-                if (! empty($result->products)) {
+                    $data = $this->product_data->extract(
+                        $product
+                    );
 
-                    foreach ($result->products as $product) {
+                    if (is_wp_error($data)) {
+                        continue;
+                    }
 
-                        $data = $this->product_data->extract($product);
+                    if (! is_array($data)) {
+                        continue;
+                    }
 
-                        if (is_wp_error($data)) {
-                            continue;
-                        }
+                    $product_id = $product->get_id();
 
-                        $image_url = wp_get_attachment_image_url(
-                            $data['image_id'],
-                            'thumbnail'
-                        );
+                    // Retrieve the existing product thumbnail.
+                    $image_url = wp_get_attachment_image_url(
+                        absint($data['image_id'] ?? 0),
+                        'thumbnail'
+                    );
 
-                        $products[] = array(
-                            'id'           => $data['id'],
-                            'name'         => $data['name'],
-                            'sku'          => $data['sku'],
-                            'price'        => $data['price'],
-                            'stock_status' => $data['stock_status'],
-                            'image_url'    => $image_url ? $image_url : '',
-                            'edit_url'     => get_edit_post_link($data['id'], 'raw'),
-                        );
+                    // Check product-specific permissions.
+                    $can_edit_product = current_user_can(
+                        'edit_post',
+                        $product_id
+                    );
+
+                    $can_view_ai =
+                        $can_access_ai &&
+                        $can_edit_product;
+
+                    // Determine whether a new AI analysis is allowed.
+                    $can_analyze = false;
+
+                    if ($can_view_ai) {
+
+                        $can_analyze =
+                            $this->is_product_ai_eligible(
+                                $product
+                            );
+                    }
+
+                    // Prepare product data for the dashboard view.
+                    $products[] = array(
+                        'id' => $product_id,
+
+                        'name' => $data['name'] ?? '',
+
+                        'sku' => $data['sku'] ?? '',
+
+                        'price' => $data['price'] ?? '',
+
+                        'stock_status' =>
+                            $data['stock_status'] ?? '',
+
+                        'image_url' =>
+                            $image_url ?: '',
+
+                        'edit_url' =>
+                            get_edit_post_link(
+                                $product_id,
+                                'raw'
+                            ),
+
+                        'can_view_ai' => $can_view_ai,
+
+                        'can_analyze' => $can_analyze,
+
+                        'has_ai_analysis' => false,
+
+                        'ai_analysis_id' => null,
+
+                        'ai_score' => null,
+
+                        'ai_provider' => null,
+
+                        'ai_model' => null,
+
+                        'ai_analyzed_at' => null,
+
+                        'ai_status' =>
+                            $can_view_ai
+                                ? 'not_analyzed'
+                                : 'unavailable',
+                    );
+                }
+            }
+
+            if ($can_access_ai) {
+
+                // Retrieve store-wide AI statistics.
+                $statistics =
+                    $this->ai_repository
+                        ->get_dashboard_statistics();
+
+                if (is_wp_error($statistics)) {
+
+                    $ai_statistics_error = true;
+
+                } else {
+
+                    $ai_statistics = $statistics;
+                }
+
+                // Collect product IDs accessible to the user.
+                $product_ids = array();
+
+                foreach ($products as $product_row) {
+
+                    if ($product_row['can_view_ai']) {
+
+                        $product_ids[] =
+                            $product_row['id'];
                     }
                 }
+
+                // Retrieve latest analyses using one batch query.
+                $latest =
+                    $this->ai_repository
+                        ->get_latest_analyses_for_products(
+                            $product_ids
+                        );
+
+                if (is_wp_error($latest)) {
+
+                    $ai_results_error = true;
+
+                } else {
+
+                    $latest_analyses = $latest;
+                }
+
+                // Attach AI summaries to the product rows.
+                foreach ($products as &$product_row) {
+
+                    if (! $product_row['can_view_ai']) {
+                        continue;
+                    }
+
+                    if ($ai_results_error) {
+
+                        $product_row['ai_status'] =
+                            'unavailable';
+
+                        continue;
+                    }
+
+                    $product_id = $product_row['id'];
+
+                    if (
+                        ! isset(
+                            $latest_analyses[$product_id]
+                        )
+                    ) {
+                        continue;
+                    }
+
+                    $analysis =
+                        $latest_analyses[$product_id];
+
+                    $product_row['has_ai_analysis'] = true;
+
+                    $product_row['ai_analysis_id'] =
+                        $analysis['analysis_id'];
+
+                    $product_row['ai_score'] =
+                        $analysis['score'];
+
+                    $product_row['ai_provider'] =
+                        $analysis['provider'];
+
+                    $product_row['ai_model'] =
+                        $analysis['model'];
+
+                    $product_row['ai_analyzed_at'] =
+                        $analysis['analysis_completed_at'];
+
+                    $product_row['ai_status'] =
+                        'completed';
+                }
+
+                // Release the reference after iteration.
+                unset($product_row);
             }
         }
 
-        require_once ASR_PLUGIN_DIR . 'admin/views/admin-dashboard.php';
+        // Preserve the existing dashboard view.
+        require_once ASR_PLUGIN_DIR .
+            'admin/views/admin-dashboard.php';
+    }
+
+    /**
+     * Check dashboard AI access permissions.
+     */
+    private function can_access_ai(): bool
+    {
+        return
+            is_user_logged_in() &&
+            current_user_can('manage_options') &&
+            current_user_can('manage_woocommerce');
+    }
+
+    /**
+     * Determine product eligibility for new AI analysis.
+     *
+     * This is a UI eligibility check. The AI service must
+     * independently validate the actual analysis request.
+     */
+    private function is_product_ai_eligible(
+        WC_Product $product
+    ): bool {
+        $product_id = $product->get_id();
+
+        if (
+            $product_id <= 0 ||
+            'publish' !== $product->get_status() ||
+            $product->is_type('variation') ||
+            'hidden' === $product->get_catalog_visibility()
+        ) {
+            return false;
+        }
+
+        $post = get_post($product_id);
+
+        if (
+            ! $post instanceof WP_Post ||
+            'product' !== $post->post_type ||
+            'publish' !== $post->post_status ||
+            '' !== $post->post_password
+        ) {
+            return false;
+        }
+
+        return current_user_can(
+            'edit_post',
+            $product_id
+        );
+    }
+
+    /**
+     * Read a sanitized string from dashboard query parameters.
+     */
+    private function get_query_text(
+        string $key
+    ): string {
+        if (
+            ! isset($_GET[$key]) ||
+            ! is_string($_GET[$key])
+        ) {
+            return '';
+        }
+
+        return sanitize_text_field(
+            wp_unslash($_GET[$key])
+        );
+    }
+
+    /**
+     * Read a non-negative integer from query parameters.
+     */
+    private function get_query_integer(
+        string $key,
+        int $default = 0
+    ): int {
+        if (
+            ! isset($_GET[$key]) ||
+            ! is_string($_GET[$key])
+        ) {
+            return $default;
+        }
+
+        $value = wp_unslash($_GET[$key]);
+
+        if (! preg_match('/^[0-9]+$/D', $value)) {
+            return $default;
+        }
+
+        $integer = filter_var(
+            $value,
+            FILTER_VALIDATE_INT,
+            array(
+                'options' => array(
+                    'min_range' => 0,
+                ),
+            )
+        );
+
+        return false === $integer
+            ? $default
+            : $integer;
     }
 }
